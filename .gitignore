@@ -1,0 +1,14 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Build & Release artifacts
+*.zip
+*.crx
+*.pem
+dist/
+node_modules/
+*.log

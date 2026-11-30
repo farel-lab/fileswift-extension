@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FileSwift — Universal Web File Collector</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3v11m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-name">FileSwift</h1>
+          <p class="brand-sub" id="activeDomain">Memeriksa halaman aktif...</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <button class="pin-side-btn" id="btnOpenSidePanel" title="Buka di Panel Samping agar tetap stay terbuka saat pindah tab atau preview file">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2"/><path d="M15 4v16" stroke="currentColor" stroke-width="2"/></svg>
+          <span>Panel Samping</span>
+        </button>
+        <button class="pin-side-btn hidden" id="btnSyncActiveTab" title="Hubungkan ke halaman tab yang sedang aktif sekarang">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><path d="M21 12a9 9 0 11-3-6.7L21 8m0-5v5h-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Tab Aktif</span>
+        </button>
+        <span class="trust-pill" title="100% Lokal — Tanpa pelacakan atau pengiriman data">
+          <span class="trust-dot"></span> 100% Lokal
+        </span>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="scanner" role="tab" aria-selected="true">Pemindai</button>
+      <button class="tab-btn" data-tab="settings" role="tab" aria-selected="false">Pengaturan</button>
+      <button class="tab-btn" data-tab="privacy" role="tab" aria-selected="false">Privasi &amp; Aman</button>
+    </nav>
+
+    <!-- TAB 1: SCANNER -->
+    <main class="tab-panel active" id="tab-scanner">
+      <!-- HSI Edu Auto-Detected Preset Banner -->
+      <section class="hsi-banner hidden" id="hsiBanner">
+        <div class="hsi-banner-top">
+          <div>
+            <span class="badge-hsi">Mode Pintar HSI Edu</span>
+            <p class="hsi-desc">Baca langsung dari sesi aktif — <strong>cepat &amp; tanpa menggulir halaman</strong> (semua materi lengkap tanpa terlewat).</p>
+          </div>
+        </div>
+        <div class="hsi-controls">
+          <label class="inline-check"><input type="checkbox" id="hsiIncludePdf" checked /> PDF Summary</label>
+          <label class="inline-check"><input type="checkbox" id="hsiIncludeAudio" /> Audio Materi</label>
+          <button class="btn btn-hsi" id="btnScanHsi">Scan Semua Materi HSI</button>
+        </div>
+      </section>
+
+      <!-- Dashboard / Multi-Course Picker Banner (Moodle & LMS Dashboards) -->
+      <section class="course-banner hidden" id="courseBanner">
+        <div class="course-banner-head">
+          <span class="badge-course" id="courseBannerBadge">Dashboard • 0 Mata Kuliah</span>
+          <div class="course-head-actions">
+            <button class="link-btn" id="btnCourseSelectAll">Semua</button>
+            <button class="link-btn" id="btnCourseDeselectAll">Batal</button>
+            <button class="link-btn" id="btnToggleCoursePicker">Lipat</button>
+          </div>
+        </div>
+        <div id="coursePickerBody">
+          <div class="course-list" id="courseList"></div>
+          <div class="course-banner-actions">
+            <button class="btn btn-course" id="btnScanCourses" disabled>Pindai Mata Kuliah Terpilih (0)</button>
+            <button class="btn btn-secondary btn-xs hidden" id="btnCancelCourseScan">Batalkan</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Action Toolbar -->
+      <div class="toolbar">
+        <button class="btn btn-primary" id="btnScanUniversal">Scan Halaman</button>
+        <button class="btn btn-secondary" id="btnToggleLive" title="Tangkap link file dinamis saat Anda mengklik atau memutar media di halaman ini">
+          Tangkap Live: <strong id="liveStateLabel">OFF</strong>
+        </button>
+        <label class="inline-check toolbar-expand" title="Buka tombol 'Selengkapnya' / 'Show more' sebelum memindai">
+          <input type="checkbox" id="chkAutoExpand" /> Auto-Expand
+        </label>
+      </div>
+
+      <!-- Status Notice -->
+      <div class="status-bar hidden" id="statusBar" role="status" aria-live="polite"></div>
+
+      <!-- Category Filter Pills -->
+      <div class="filter-row" id="filterRow">
+        <button class="pill active" data-cat="all">Semua <span class="pill-count" data-count="all">0</span></button>
+        <button class="pill" data-cat="pdf">PDF <span class="pill-count" data-count="pdf">0</span></button>
+        <button class="pill" data-cat="ppt">PPT <span class="pill-count" data-count="ppt">0</span></button>
+        <button class="pill" data-cat="link">Tautan <span class="pill-count" data-count="link">0</span></button>
+        <button class="pill" data-cat="audio">Audio <span class="pill-count" data-count="audio">0</span></button>
+        <button class="pill" data-cat="video">Video <span class="pill-count" data-count="video">0</span></button>
+        <button class="pill" data-cat="document">Dokumen <span class="pill-count" data-count="document">0</span></button>
+        <button class="pill" data-cat="archive">Arsip <span class="pill-count" data-count="archive">0</span></button>
+        <button class="pill" data-cat="image">Gambar <span class="pill-count" data-count="image">0</span></button>
+      </div>
+
+      <!-- Course Filter Row (shown when files span >= 2 courses) -->
+      <div class="course-filter-row hidden" id="courseFilterRow">
+        <label for="courseFilterSelect" class="course-filter-label">Mata Kuliah:</label>
+        <select id="courseFilterSelect" class="course-filter-select">
+          <option value="all">Semua Mata Kuliah</option>
+        </select>
+      </div>
+
+      <!-- Search & Bulk Select -->
+      <div class="list-controls">
+        <input type="text" id="searchInput" class="search-input" placeholder="Cari judul atau nama file..." />
+        <button class="link-btn" id="btnSelectAll">Pilih Semua</button>
+        <button class="link-btn" id="btnDeselectAll">Batal</button>
+      </div>
+
+      <!-- File List -->
+      <div class="file-list" id="fileList">
+        <div class="empty-state" id="emptyState">
+          Klik <strong>Scan Halaman</strong> untuk mendeteksi PDF, audio, video, atau dokumen di halaman aktif.
+        </div>
+      </div>
+
+      <!-- Sticky Footer Download Bar -->
+      <footer class="download-footer">
+        <div class="subfolder-row">
+          <label for="subfolderInput" class="subfolder-label" id="subfolderLabel">Folder di Downloads:</label>
+          <input type="text" id="subfolderInput" class="subfolder-input" placeholder="Contoh: Materi HSI Halaqoh 07 (opsional)" />
+        </div>
+
+        <div class="progress-wrap hidden" id="progressWrap">
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+          </div>
+          <div class="progress-meta">
+            <span id="progressText">Mengunduh 0 / 0...</span>
+            <button class="link-btn danger" id="btnCancelBatch">Batalkan</button>
+          </div>
+        </div>
+
+        <div class="footer-actions">
+          <div class="footer-left">
+            <span class="selected-info" id="selectedInfo">0 file dipilih</span>
+            <label class="inline-check zip-check" title="Gabungkan semua file terpilih ke dalam 1 arsip .zip (otomatis aktif saat > 5 file)">
+              <input type="checkbox" id="chkBundleZip" /> Bungkus ZIP
+            </label>
+          </div>
+          <button class="btn btn-download" id="btnDownloadSelected" disabled>Unduh Terpilih (0)</button>
+        </div>
+      </footer>
+    </main>
+
+    <!-- TAB 2: SETTINGS -->
+    <section class="tab-panel" id="tab-settings">
+      <div class="settings-card">
+        <h2 class="section-title">Pengaturan Unduhan</h2>
+
+        <div class="setting-item">
+          <label for="setConcurrency" class="setting-label">
+            Kecepatan Paralel (Unduhan Bersamaan)
+            <span class="setting-hint">Disarankan 3–4 agar cepat sekaligus tetap ramah terhadap server website.</span>
+          </label>
+          <select id="setConcurrency" class="select-input">
+            <option value="1">1 (Berurutan / Paling Halus)</option>
+            <option value="2">2 Paralel</option>
+            <option value="3">3 Paralel</option>
+            <option value="4" selected>4 Paralel (Direkomendasikan)</option>
+            <option value="5">5 Paralel</option>
+            <option value="6">6 Paralel (Maksimal)</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="setNamingMode" class="setting-label">
+            Format Nama File
+            <span class="setting-hint">Gunakan judul materi yang rapi (mis. SI07.H01 - Judul.pdf) atau nama asli dari server.</span>
+          </label>
+          <select id="setNamingMode" class="select-input">
+            <option value="title" selected>Rapi sesuai Judul Halaman / Materi</option>
+            <option value="original">Nama File Asli dari URL Server</option>
+          </select>
+        </div>
+
+        <div class="setting-item">
+          <label for="setAutoZipThreshold" class="setting-label">
+            Bungkus Otomatis Jadi ZIP
+            <span class="setting-hint">Gabungkan file secara lokal menjadi 1 arsip .zip saat jumlah file melebihi batas.</span>
+          </label>
+          <select id="setAutoZipThreshold" class="select-input">
+            <option value="5" selected>Otomatis jika &gt; 5 file (Direkomendasikan)</option>
+            <option value="3">Otomatis jika &gt; 3 file</option>
+            <option value="10">Otomatis jika &gt; 10 file</option>
+            <option value="0">Selalu bungkus ZIP (jika &ge; 2 file)</option>
+            <option value="-1">Jangan otomatis ZIP (pilih manual)</option>
+          </select>
+        </div>
+
+        <div class="setting-item row-between">
+          <div>
+            <div class="setting-label">Pisahkan Folder per Kategori di Dalam ZIP</div>
+            <div class="setting-hint">Jika unduhan campuran (mis. PDF + Audio), otomatis dipisah ke folder PDF/ dan Audio/ di dalam ZIP.</div>
+          </div>
+          <input type="checkbox" id="setZipGroupByCategory" checked />
+        </div>
+
+        <div class="setting-item row-between">
+          <div>
+            <div class="setting-label">Smart Deep Resolve (Moodle/LMS &amp; API JSON)</div>
+            <div class="setting-hint">Hanya berjalan saat Anda klik <strong>Scan Halaman</strong>. Memecahkan tautan same-origin (Moodle <code>mod/resource</code>, <code>mod/folder</code>, <code>/download/</code>) &amp; API JSON; pada Moodle dapat tercatat sebagai membuka materi.</div>
+          </div>
+          <input type="checkbox" id="setDeepResolve" checked />
+        </div>
+
+        <div class="setting-item row-between">
+          <div>
+            <div class="setting-label">Abaikan Gambar Ikon Kecil (&lt; 80px)</div>
+            <div class="setting-hint">Menyaring ikon UI kecil agar daftar file tetap bersih.</div>
+          </div>
+          <input type="checkbox" id="setSkipTinyImages" checked />
+        </div>
+
+        <div class="setting-item">
+          <label for="setDefaultSubfolder" class="setting-label">
+            Subfolder Default (di dalam folder Downloads Chrome)
+            <span class="setting-hint">Kosongkan untuk menyimpan langsung atau mengikuti judul kursus otomatis.</span>
+          </label>
+          <input type="text" id="setDefaultSubfolder" class="text-input" placeholder="Misal: FileSwift Downloads" />
+        </div>
+
+        <div class="save-row">
+          <button class="btn btn-primary" id="btnSaveSettings">Simpan Pengaturan</button>
+          <span class="save-msg hidden" id="saveMsg">Tersimpan secara lokal!</span>
+        </div>
+      </div>
+
+      <div class="info-note">
+        <strong>Info Lokasi Folder:</strong> Sesuai standar keamanan Google Chrome, ekstensi menyimpan file ke dalam folder <em>Downloads</em> bawaan browser (atau subfolder di dalamnya). Untuk menyimpan langsung ke drive <code>D:\</code>, Anda dapat mengatur lokasi <em>Downloads</em> di pengaturan Chrome (<code>chrome://settings/downloads</code>).
+      </div>
+    </section>
+
+    <!-- TAB 3: PRIVACY & SECURITY -->
+    <section class="tab-panel" id="tab-privacy">
+      <div class="trust-hero">
+        <div class="trust-badge-lg">AMAN &amp; TERVERIFIKASI LOKAL</div>
+        <h2 class="trust-title">Privasi Anda Terjaga 100%</h2>
+        <p class="trust-desc">
+          FileSwift dirancang khusus agar <strong>tidak meminta, membaca, atau mengirimkan data pribadi apa pun</strong>, serta mematuhi <em>Google Chrome Web Store Developer Program Policies</em> (Manifest V3).
+        </p>
+      </div>
+
+      <div class="privacy-grid">
+        <div class="privacy-card">
+          <h3>Tidak Mengumpulkan Data Pengguna</h3>
+          <p>Tidak ada formulir login, tidak ada permintaan email/password, tidak ada analitik, dan tidak ada pengiriman data ke server luar mana pun.</p>
+        </div>
+
+        <div class="privacy-card">
+          <h3>Bekerja Untuk Akun Siapa Saja</h3>
+          <p>Ekstensi hanya menggunakan sesi browser yang sedang aktif di perangkat Anda sendiri. Siapa pun dapat memakainya dengan aman tanpa membagikan akun.</p>
+        </div>
+
+        <div class="privacy-card">
+          <h3>Tanpa Akses Latar Belakang ke Semua Situs</h3>
+          <p>FileSwift <strong>tidak</strong> meminta izin membaca seluruh riwayat atau semua situs web. Ekstensi hanya aktif pada tab saat ini <em>ketika Anda mengklik ikonnya</em>, dan resolusi tautan LMS/Moodle berjalan 100% lokal hanya pada domain yang sama (<em>same-origin</em>).</p>
+        </div>
+      </div>
+
+      <div class="permissions-box">
+        <h3 class="section-title">Rincian Transparan Izin (Minimum Permissions)</h3>
+        <ul class="perm-list">
+          <li><code>activeTab</code> — Hanya mengakses tab aktif saat Anda mengklik ekstensi untuk memindai tautan file.</li>
+          <li><code>scripting</code> — Menjalankan pemindai lokal sementara pada tab aktif ketika tombol <em>Scan</em> ditekan.</li>
+          <li><code>downloads</code> — Mengunduh file atau arsip <code>.zip</code> yang Anda pilih ke folder Downloads browser Anda.</li>
+          <li><code>storage</code> — Menyimpan preferensi lokal (jumlah paralel, ambang ZIP, &amp; nama folder) di perangkat Anda saja.</li>
+          <li><code>offscreen</code> — Membuat arsip <code>.zip</code> berukuran besar secara lokal di memori browser lalu langsung menutupnya.</li>
+          <li><code>sidePanel</code> — Opsional menampilkan FileSwift di Panel Samping Chrome agar tetap terbuka saat Anda berpindah tab atau melihat pratinjau file.</li>
+          <li><code>optional_host_permissions</code> — Opsional per-domain; hanya diminta saat membungkus ZIP lintas-domain dan dapat dicabut kapan saja.</li>
+        </ul>
+        <div class="opt-perm-bar" id="optPermBar">
+          <span class="opt-perm-text" id="optPermText">Izin situs opsional aktif: 0 domain</span>
+          <button class="btn btn-secondary btn-xs hidden" id="btnRevokePerms">Cabut Izin Opsional</button>
+        </div>
+      </div>
+
+      <div class="compliance-footer">
+        <strong>Kepatuhan Kebijakan Google Chrome Web Store:</strong><br />
+        Manifest V3 • Single Purpose Policy • Minimum Permissions • Zero Remote Code • Zero Data Collection / Limited Use Compliant.
+      </div>
+    </section>
+
+    <!-- In-Popup Hybrid Preview Modal (Audio / Video / Image / File & Link Info) -->
+    <div class="preview-modal hidden" id="previewModal" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+      <div class="preview-backdrop" id="previewBackdrop"></div>
+      <div class="preview-card">
+        <div class="preview-head">
+          <div class="preview-head-meta">
+            <span class="ext-badge" id="previewBadge">FILE</span>
+            <h2 class="preview-title" id="previewTitle">Pratinjau File</h2>
+          </div>
+          <button class="preview-close" id="btnClosePreview" title="Tutup pratinjau (Esc)" aria-label="Tutup">&times;</button>
+        </div>
+        <div class="preview-sub" id="previewSub"></div>
+        <div class="preview-body" id="previewBody"></div>
+        <div class="preview-actions">
+          <button class="btn btn-secondary btn-xs" id="btnPreviewCopy">Salin URL</button>
+          <button class="btn btn-secondary btn-xs" id="btnPreviewOpenTab">Buka di Tab Baru</button>
+          <button class="btn btn-primary btn-xs" id="btnPreviewDownload">Unduh File</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
