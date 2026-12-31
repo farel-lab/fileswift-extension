@@ -4,6 +4,35 @@
 
 **FileSwift** adalah ekstensi browser **Google Chrome & Microsoft Edge (Manifest V3)** yang cepat, ringan, dan aman untuk mendeteksi, mempratinjau (*preview*), dan mengunduh banyak file sekaligus (**PDF, Excel, PPT, Tautan YouTube/Web, Audio, Video, Dokumen, Arsip, Gambar**) dari halaman web yang sedang Anda buka — lengkap dengan **Auto-ZIP berfolder otomatis (> 5 file)** dan **Mode Panel Samping (Side Panel)**.
 
+> **Tautan Cepat:** [**Unduh Versi Terbaru (Releases)**](https://github.com/farel-lab/fileswift-extension/releases/latest) • [**Tutorial Pasang di Browser**](#tutorial-pasang-install-di-browser-kamu)
+
+---
+
+## TUTORIAL PASANG (INSTALL) DI BROWSER KAMU
+
+Ikuti 5 langkah mudah berikut (~1 menit, tanpa perlu paham coding):
+
+1. **Unduh file ZIP resmi:** Buka [**Halaman Releases Terbaru**](https://github.com/farel-lab/fileswift-extension/releases/latest) → gulir ke bagian **Assets** → klik **`FileSwift-v1.14.0.zip`** *(atau versi terbaru yang tersedia)*.
+   > *Catatan: Sebaiknya **jangan** memakai tombol hijau `Code → Download ZIP` agar tidak bingung dengan folder ganda saat mengekstrak.*
+2. **Ekstrak file `.zip` ke folder permanen:** Klik kanan file `.zip` → pilih **Extract All...** (*Ekstrak Semua*) → simpan di lokasi yang tidak akan dihapus (contoh: `Documents\FileSwift`). Jangan hapus folder ini setelah ekstensi terpasang.
+3. **Buka halaman Ekstensi & aktifkan Developer Mode:** Ketik alamat berikut langsung di **kolom alamat URL paling atas (Address Bar)** — bukan di kotak pencarian Google:
+   - **Google Chrome:** ketik `chrome://extensions` lalu tekan **Enter** → aktifkan sakelar **Developer mode** (*Mode pengembang*) di **pojok kanan atas**.
+   - **Microsoft Edge:** ketik `edge://extensions` lalu tekan **Enter** → aktifkan sakelar **Developer mode** (*Mode pengembang*) di **panel menu sebelah kiri**.
+4. **Muat folder FileSwift (`Load unpacked`):** Klik tombol **Load unpacked** (*Muat yang belum dibuka*) → pilih folder hasil ekstrak yang **di dalamnya langsung terdapat file `manifest.json`** → klik **Select Folder**.
+5. **Sematkan (Pin) ikon FileSwift:** Klik ikon **Puzzle** di pojok kanan atas toolbar browser → klik ikon **Pin** di samping **FileSwift** agar bisa dibuka 1 klik kapan saja.
+
+### Cara Update dari Versi Lama
+
+1. Unduh file `.zip` versi terbaru dari [**Halaman Releases Terbaru**](https://github.com/farel-lab/fileswift-extension/releases/latest).
+2. Ekstrak dan **timpa (replace)** seluruh isi folder `FileSwift` yang lama.
+3. Buka `chrome://extensions` / `edge://extensions`, lalu klik ikon **Reload (`↻`)** di kartu FileSwift *(tidak perlu menghapus ekstensi terlebih dahulu)*.
+
+### Troubleshooting Cepat (Jika Mengalami Kendala)
+
+- **Muncul error `Manifest file is missing or unreadable`:** Pastikan file `.zip` sudah diekstrak terlebih dahulu, lalu buka masuk satu tingkat lagi sampai folder yang dipilih **langsung berisi file `manifest.json`** (bukan file `.zip`-nya dan bukan folder pembungkus di luarnya).
+- **Malah membuka pencarian Google saat mengetik `chrome://extensions`:** Pastikan teks `chrome://extensions` (atau `edge://extensions`) diketik/ditempel di **Address Bar paling atas** browser, lalu tekan **Enter**.
+- **Apakah aman jika muncul info ekstensi mode pengembang?** Aman. Peringatan tersebut standar browser untuk setiap ekstensi yang dipasang manual di luar Chrome Web Store. FileSwift bekerja **100% lokal**, tanpa analitik/pelacakan, dan seluruh kode sumbernya terbuka untuk diperiksa di repositori ini.
+
 ---
 
 ## Fitur Utama
@@ -21,16 +50,6 @@
 | **Hybrid Preview Sebelum Unduh** | Klik ikon **Mata (👁)** untuk pratinjau langsung: Audio/Video/Gambar tampil di modal popup (auto-stop saat ditutup), PDF & Google Docs/Slides terbuka penuh di tab Chrome PDF Viewer (otomatis menghapus `?forcedownload=1` pada Moodle). |
 | **Panel Samping (`Side Panel`) + Simpan State** | Sematkan FileSwift di sisi kanan layar agar tetap terbuka saat Anda melihat Preview PDF atau berpindah tab; filter, centangan, pencarian, & posisi scroll terakhir otomatis tersimpan. |
 | **Tangkap Live (Opsional)** | Perekam tautan sementara pada tab aktif untuk web dinamis/SPA yang URL filenya baru muncul saat tombol *Play/Unduh* diklik. |
-
----
-
-## Cara Memasang di Google Chrome / Microsoft Edge (1 Menit)
-
-1. Unduh file rilis **`FileSwift-v1.14.0.zip`** dari halaman **Releases** (atau klik tombol hijau **Code → Download ZIP**).
-2. **Ekstrak** file `.zip` tersebut ke folder permanen di komputer Anda (misalnya `Documents\FileSwift` — jangan dihapus setelah dipasang).
-3. Buka **`chrome://extensions`** (di Chrome) atau **`edge://extensions`** (di Edge), lalu aktifkan **Developer mode** (*Mode pengembang*) di pojok kanan atas.
-4. Klik tombol **Load unpacked** (*Muat yang belum dibuka*), lalu pilih folder hasil ekstrak yang berisi file `manifest.json`.
-5. *(Opsional)* Klik ikon puzzle ekstensi di toolbar browser lalu **Pin** ikon **FileSwift** agar mudah diakses 1 klik.
 
 ---
 
