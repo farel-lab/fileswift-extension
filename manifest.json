@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "FileSwift — Universal Web File Collector",
   "short_name": "FileSwift",
-  "version": "1.9.0",
-  "description": "Mesin deteksi, pratinjau, & unduh massal file universal (Panel Samping, Dashboard Moodle/LMS, PDF, PPT, Tautan YouTube/Web, Audio) secara lokal, otomatis ZIP (>5 file), dan aman.",
+  "version": "1.14.0",
+  "description": "Mesin deteksi, pratinjau, & unduh massal file universal (Panel Samping, Katalog 1-Hop, Dashboard Moodle/LMS, SIMAN Wasdal Excel, PDF, Excel, PPT, Tautan YouTube/Web, Audio) secara lokal, otomatis ZIP (>5 file), dan aman.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

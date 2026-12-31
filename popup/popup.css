@@ -224,6 +224,16 @@ body.sidepanel-mode .app {
   flex-wrap: wrap;
 }
 
+.siman-banner {
+  background: linear-gradient(135deg, #ecfdf5 0%, #eff6ff 100%);
+  border-color: #6ee7b7;
+}
+
+.badge-siman {
+  background: #d1fae5;
+  color: #065f46;
+}
+
 /* Toolbar */
 .toolbar {
   display: flex;
@@ -492,6 +502,7 @@ body.sidepanel-mode .app {
 }
 
 .ext-pdf { background: #fee2e2; color: #b91c1c; }
+.ext-excel { background: #dcfce7; color: #166534; }
 .ext-ppt { background: #ffedd5; color: #c2410c; }
 .ext-link { background: #e0e7ff; color: #3730a3; }
 .ext-youtube { background: #ffe4e6; color: #be123c; }
@@ -499,7 +510,7 @@ body.sidepanel-mode .app {
 .ext-video { background: #fef3c7; color: #b45309; }
 .ext-document { background: #dbeafe; color: #1d4ed8; }
 .ext-archive { background: #f1f5f9; color: #334155; }
-.ext-image { background: #dcfce7; color: #15803d; }
+.ext-image { background: #ccfbf1; color: #0f766e; }
 
 .file-meta {
   flex: 1;

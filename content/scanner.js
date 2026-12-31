@@ -130,12 +130,19 @@
     });
 
     // 5. Common data-* attributes holding file URLs
-    const dataAttrs = ['data-href', 'data-url', 'data-src', 'data-file', 'data-download', 'data-pdf'];
+    const dataAttrs = ['data-href', 'data-url', 'data-src', 'data-file', 'data-download', 'data-pdf', 'data-excel', 'data-xlsx', 'data-xls', 'data-csv', 'data-export'];
+    const dataAttrHints = {
+      'data-pdf': 'application/pdf',
+      'data-excel': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'data-xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'data-xls': 'application/vnd.ms-excel',
+      'data-csv': 'text/csv'
+    };
     root.querySelectorAll(dataAttrs.map((a) => `[${a}]`).join(',')).forEach((el) => {
       for (const attr of dataAttrs) {
         const val = el.getAttribute(attr);
         if (val) {
-          addFileCandidate(collectedMap, val, el, 'Data Attr', attr === 'data-pdf' ? 'pdf' : '', skipTinyImages, baseHref);
+          addFileCandidate(collectedMap, val, el, 'Data Attr', dataAttrHints[attr] || '', skipTinyImages, baseHref);
         }
       }
     });
@@ -277,6 +284,7 @@
 
     // Layer 3: Universal JSON API Replay (generalized HSI Edu pattern for any SPA/Flutter/React app)
     let apiEndpointsChecked = 0;
+    let blockedRelativePathsCount = 0;
     const isHsiEdu = location.hostname === 'edu.hsi.id';
     if (deepResolve && !isHsiEdu && window.__FileSwiftApiWalker) {
       try {
@@ -285,6 +293,7 @@
           new Set(Array.from(collectedMap.values()).map((f) => f.url))
         );
         apiEndpointsChecked = apiRes.endpointsChecked || 0;
+        blockedRelativePathsCount = apiRes.blockedRelativePathsCount || 0;
         for (const item of apiRes.files || []) {
           const k = dedupeKey(item?.url || '');
           if (item?.url && !collectedMap.has(k)) {
@@ -302,7 +311,10 @@
     const courseTitle = utils ? utils.extractPageCourseTitle(document) : '';
     const dashboardInfo = window.__FileSwiftCourseCrawler
       ? window.__FileSwiftCourseCrawler.detectCoursesOnPage(document, location.href)
-      : { isDashboard: false, courses: [] };
+      : { isDashboard: false, mode: '', courses: [] };
+    const protectedDownloadControls = window.__FileSwiftLinkResolver?.detectProtectedDownloadControls
+      ? window.__FileSwiftLinkResolver.detectProtectedDownloadControls(document)
+      : { count: 0, sampleLabel: '', hasCaptchaHint: false };
 
     return {
       pageTitle: document.title || location.hostname,
@@ -312,7 +324,10 @@
       isMoodle,
       sessionExpired,
       isDashboard: Boolean(dashboardInfo.isDashboard),
+      pickerMode: dashboardInfo.mode || '',
       detectedCourses: Array.isArray(dashboardInfo.courses) ? dashboardInfo.courses : [],
+      protectedDownloadControls,
+      blockedRelativePathsCount,
       isFlutterApp: Boolean(document.querySelector('flutter-view, flt-glass-pane, flt-semantics-placeholder')),
       expandedCount,
       resolvedLinksCount,

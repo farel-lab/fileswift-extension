@@ -17,10 +17,12 @@ const state = {
   tabUrl: '',
   hostname: '',
   isHsiEdu: false,
+  isSimanKemenkeu: false,
   activeNavTab: 'scanner',
   files: [],
   selectedUrls: new Set(),
   detectedCourses: [],
+  pickerMode: '', // 'moodle' | 'lms' | 'catalog' | ''
   selectedCourseIds: new Set(),
   activeCourseFilter: 'all',
   coursePickerCollapsed: false,
@@ -49,6 +51,10 @@ const elHsiBanner = document.getElementById('hsiBanner');
 const elHsiPdf = document.getElementById('hsiIncludePdf');
 const elHsiAudio = document.getElementById('hsiIncludeAudio');
 const btnScanHsi = document.getElementById('btnScanHsi');
+const elSimanBanner = document.getElementById('simanBanner');
+const elSimanSemester = document.getElementById('simanIncludeSemester');
+const elSimanTahunan = document.getElementById('simanIncludeTahunan');
+const btnScanSiman = document.getElementById('btnScanSiman');
 const elCourseBanner = document.getElementById('courseBanner');
 const elCourseBannerBadge = document.getElementById('courseBannerBadge');
 const elCoursePickerBody = document.getElementById('coursePickerBody');
@@ -167,6 +173,7 @@ function buildUiStateSnapshot() {
     activeCourseFilter: state.activeCourseFilter,
     searchQuery: state.searchQuery,
     selectedUrls: safeSelectedUrls,
+    pickerMode: state.pickerMode || '',
     selectedCourseIds: Array.from(state.selectedCourseIds),
     coursePickerCollapsed: state.coursePickerCollapsed,
     subfolderValue: elSubfolderInput?.value || '',
@@ -227,10 +234,13 @@ function applySavedUiState(saved) {
   if (typeof saved.coursePickerCollapsed === 'boolean') {
     state.coursePickerCollapsed = saved.coursePickerCollapsed;
   }
+  if (typeof saved.pickerMode === 'string' && saved.pickerMode) {
+    state.pickerMode = saved.pickerMode;
+  }
   if (Array.isArray(saved.selectedCourseIds) && state.detectedCourses.length > 0) {
     const validIds = new Set(state.detectedCourses.map((c) => c.id));
     state.selectedCourseIds = new Set(saved.selectedCourseIds.filter((id) => validIds.has(id)));
-    renderCoursePicker(state.detectedCourses);
+    renderCoursePicker(state.detectedCourses, state.pickerMode);
   }
   if (typeof saved.activeCourseFilter === 'string') {
     state.activeCourseFilter = saved.activeCourseFilter;
@@ -305,6 +315,7 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 const CATEGORY_LABELS = {
   all: 'file',
   pdf: 'PDF',
+  excel: 'Excel',
   ppt: 'PPT',
   link: 'Tautan',
   audio: 'Audio',
@@ -376,7 +387,7 @@ function getActiveSelectedFiles() {
 
 function updateCounts() {
   const scopedFiles = getFilesInActiveCourse();
-  const counts = { all: scopedFiles.length, pdf: 0, ppt: 0, link: 0, audio: 0, video: 0, document: 0, archive: 0, image: 0 };
+  const counts = { all: scopedFiles.length, pdf: 0, excel: 0, ppt: 0, link: 0, audio: 0, video: 0, document: 0, archive: 0, image: 0 };
   for (const f of scopedFiles) {
     if (counts[f.category] !== undefined) counts[f.category]++;
   }
@@ -409,10 +420,17 @@ function refreshCourseFilterDropdown() {
 
   elCourseFilterRow.classList.remove('hidden');
   elCourseFilterSelect.innerHTML = '';
+  const isSimanList = state.files.some((f) => Boolean(f.simanMeta));
+  const filterLabelEl = elCourseFilterRow.querySelector?.('.course-filter-label');
+  if (filterLabelEl) {
+    filterLabelEl.textContent = isSimanList ? 'Bagian:' : 'Mata Kuliah:';
+  }
 
   const optAll = document.createElement('option');
   optAll.value = 'all';
-  optAll.textContent = `Semua Mata Kuliah (${state.files.length})`;
+  optAll.textContent = isSimanList
+    ? `Semua Bagian (${state.files.length})`
+    : `Semua Mata Kuliah (${state.files.length})`;
   elCourseFilterSelect.appendChild(optAll);
 
   for (const [cname, cnt] of courseCounts.entries()) {
@@ -432,12 +450,19 @@ function setAutoSubfolder(name) {
   }
 }
 
-function renderCoursePicker(courses) {
+function renderCoursePicker(courses, modeOverride = '') {
   if (!elCourseBanner || !elCourseList) return;
   if (!Array.isArray(courses) || courses.length === 0) {
     elCourseBanner.classList.add('hidden');
     return;
   }
+
+  if (modeOverride) {
+    state.pickerMode = modeOverride;
+  } else if (!state.pickerMode) {
+    state.pickerMode = courses.every((c) => Boolean(c.isCatalog)) ? 'catalog' : 'dashboard';
+  }
+  const isCatalog = state.pickerMode === 'catalog';
 
   const prevIds = new Set(state.detectedCourses.map((c) => c.id));
   const sameList =
@@ -450,7 +475,9 @@ function renderCoursePicker(courses) {
 
   elCourseBanner.classList.remove('hidden');
   if (elCourseBannerBadge) {
-    elCourseBannerBadge.textContent = `Dashboard • ${courses.length} Mata Kuliah`;
+    elCourseBannerBadge.textContent = isCatalog
+      ? `Katalog • ${courses.length} Item`
+      : `Dashboard • ${courses.length} Mata Kuliah`;
   }
   if (elCoursePickerBody) {
     elCoursePickerBody.classList.toggle('hidden', state.coursePickerCollapsed);
@@ -490,12 +517,13 @@ function renderCoursePicker(courses) {
 function updateCourseScanButton(isScanning = false) {
   if (!btnScanCourses) return;
   const count = state.selectedCourseIds.size;
-  const capped = Math.min(count, 25);
+  const capped = Math.min(count, 30);
+  const isCatalog = state.pickerMode === 'catalog';
   btnScanCourses.textContent = isScanning
-    ? 'Memindai Mata Kuliah...'
-    : count > 25
-      ? `Pindai 25 dari ${count} Mata Kuliah (Maks 25)`
-      : `Pindai Mata Kuliah Terpilih (${capped})`;
+    ? (isCatalog ? 'Memindai Halaman Detail...' : 'Memindai Mata Kuliah...')
+    : count > 30
+      ? (isCatalog ? `Pindai 30 dari ${count} Item (Maks 30)` : `Pindai 30 dari ${count} Mata Kuliah (Maks 30)`)
+      : (isCatalog ? `Pindai Halaman Detail (${capped})` : `Pindai Mata Kuliah Terpilih (${capped})`);
   btnScanCourses.disabled = isScanning || count === 0;
   if (btnCancelCourseScan) {
     btnCancelCourseScan.classList.toggle('hidden', !isScanning);
@@ -543,15 +571,20 @@ if (elCourseFilterSelect) {
 function runCourseBatchScan() {
   if (!state.tabId || state.detectedCourses.length === 0) return;
   const selected = state.detectedCourses.filter((c) => state.selectedCourseIds.has(c.id));
+  const isCatalog = state.pickerMode === 'catalog';
   if (selected.length === 0) {
-    showStatus('Pilih minimal 1 mata kuliah terlebih dahulu.', 'error');
+    showStatus(isCatalog ? 'Pilih minimal 1 item katalog terlebih dahulu.' : 'Pilih minimal 1 mata kuliah terlebih dahulu.', 'error');
     return;
   }
 
   btnScanUniversal.disabled = true;
   btnScanHsi.disabled = true;
   updateCourseScanButton(true);
-  showStatus(`Memulai pemindaian ${selected.length} mata kuliah dari Dashboard...`);
+  showStatus(
+    isCatalog
+      ? `Memulai pemindaian ${Math.min(selected.length, 30)} halaman detail katalog...`
+      : `Memulai pemindaian ${Math.min(selected.length, 30)} mata kuliah dari Dashboard...`
+  );
 
   chrome.runtime.sendMessage(
     {
@@ -753,6 +786,12 @@ function openFilePreview(file) {
   if (btnPreviewDownload) {
     btnPreviewDownload.classList.toggle('hidden', file.category === 'link');
   }
+  if (btnPreviewCopy) {
+    btnPreviewCopy.classList.toggle('hidden', Boolean(file.simanMeta));
+  }
+  if (btnPreviewOpenTab) {
+    btnPreviewOpenTab.classList.toggle('hidden', Boolean(file.simanMeta));
+  }
 
   const showFallbackNotice = (msg) => {
     const note = document.createElement('div');
@@ -813,16 +852,36 @@ function openFilePreview(file) {
       box.appendChild(cLine);
     }
 
-    const urlBox = document.createElement('div');
-    urlBox.className = 'preview-url-box';
-    urlBox.textContent = previewUrl;
-    box.appendChild(urlBox);
+    if (file.simanMeta) {
+      const gLine = document.createElement('div');
+      const gStrong = document.createElement('strong');
+      gStrong.textContent = 'Bagian / Grup: ';
+      gLine.appendChild(gStrong);
+      gLine.appendChild(document.createTextNode(`${file.simanMeta.sectionLabel} • ${file.simanMeta.groupLabel}`));
+      box.appendChild(gLine);
+
+      const fLine = document.createElement('div');
+      const fStrong = document.createElement('strong');
+      fStrong.textContent = 'Format: ';
+      fLine.appendChild(fStrong);
+      fLine.appendChild(document.createTextNode(file.simanMeta.itemLabel));
+      box.appendChild(fLine);
+    } else {
+      const urlBox = document.createElement('div');
+      urlBox.className = 'preview-url-box';
+      urlBox.textContent = previewUrl;
+      box.appendChild(urlBox);
+    }
 
     elPreviewBody.appendChild(box);
     showFallbackNotice(
-      file.category === 'link'
-        ? 'Klik "Buka di Tab Baru" untuk membuka tautan, atau "Salin URL" untuk menyalin.'
-        : 'Format Office/Arsip tidak punya viewer offline bawaan Chrome. File tetap 100% lokal (tidak dikirim ke server luar) — klik "Unduh File" untuk membukanya.'
+      file.simanMeta
+        ? 'Laporan SIMAN Wasdal dibuat lewat sesi aktif Anda (100% lokal). Klik "Unduh File" untuk mengambil format Excel ini sekarang.'
+        : file.category === 'link'
+          ? 'Klik "Buka di Tab Baru" untuk membuka tautan, atau "Salin URL" untuk menyalin.'
+          : file.category === 'excel'
+            ? 'File Excel/Spreadsheet siap diunduh langsung atau dibungkus massal dalam 1 arsip ZIP (100% lokal, tidak dikirim ke server luar).'
+            : 'Format Office/Arsip tidak punya viewer offline bawaan Chrome. File tetap 100% lokal (tidak dikirim ke server luar) — klik "Unduh File" untuk membukanya.'
     );
   }
 
@@ -867,6 +926,7 @@ if (btnPreviewDownload) {
       {
         type: 'DOWNLOAD_SINGLE',
         payload: {
+          tabId: state.tabId,
           item: targetFile,
           subfolder: elSubfolderInput.value.trim(),
           namingMode: state.settings.namingMode
@@ -976,6 +1036,7 @@ function renderFileList() {
           {
             type: 'DOWNLOAD_SINGLE',
             payload: {
+              tabId: state.tabId,
               item: file,
               subfolder: elSubfolderInput.value.trim(),
               namingMode: state.settings.namingMode
@@ -1037,9 +1098,14 @@ function mergeFiles(newFiles, autoSelectNew = true) {
 function applyUniversalScanResult(data) {
   if (!data) return;
 
-  if (Array.isArray(data.detectedCourses) && data.detectedCourses.length > 0) {
-    renderCoursePicker(data.detectedCourses);
+  if (data.pickerMode) {
+    state.pickerMode = data.pickerMode;
   }
+  if (Array.isArray(data.detectedCourses) && data.detectedCourses.length > 0) {
+    renderCoursePicker(data.detectedCourses, data.pickerMode || '');
+  }
+
+  const isCatalog = state.pickerMode === 'catalog';
 
   if (data.scanning) {
     btnScanUniversal.disabled = true;
@@ -1047,11 +1113,20 @@ function applyUniversalScanResult(data) {
     if (data.scanType === 'course-batch') {
       updateCourseScanButton(true);
       const p = data.courseProgress;
+      const progCatalog = p?.mode === 'catalog' || isCatalog;
       if (p && p.total > 0) {
         const label = p.currentTitle ? `: ${p.currentTitle}` : '';
-        showStatus(`Memindai mata kuliah ${p.done}/${p.total}${label} (${p.filesFound || 0} file)...`);
+        showStatus(
+          progCatalog
+            ? `Memindai halaman detail ${p.done}/${p.total}${label} (${p.filesFound || 0} file)...`
+            : `Memindai mata kuliah ${p.done}/${p.total}${label} (${p.filesFound || 0} file)...`
+        );
       } else {
-        showStatus('Memindai mata kuliah terpilih dari Dashboard...');
+        showStatus(
+          progCatalog
+            ? 'Memindai halaman detail katalog terpilih...'
+            : 'Memindai mata kuliah terpilih dari Dashboard...'
+        );
       }
     } else {
       showStatus('Memindai halaman & memecahkan tautan materi (DOM / LMS / API)...');
@@ -1079,27 +1154,38 @@ function applyUniversalScanResult(data) {
       state.selectedUrls.clear();
       state.activeCourseFilter = 'all';
       state.coursePickerCollapsed = true;
-      renderCoursePicker(state.detectedCourses);
+      renderCoursePicker(state.detectedCourses, state.pickerMode);
       mergeFiles(data.files, true);
       const uniqueCourses = new Set(data.files.map((f) => f.courseName).filter(Boolean));
-      const suggestedFolder =
-        uniqueCourses.size === 1
+      const suggestedFolder = isCatalog
+        ? `Katalog_${(state.hostname || 'Web').replace(/\./g, '_')}`
+        : uniqueCourses.size === 1
           ? Array.from(uniqueCourses)[0]
           : `Dashboard_${(state.hostname || 'LMS').replace(/\./g, '_')}`;
       setAutoSubfolder(suggestedFolder);
       const sec = data.elapsedMs ? ` dalam ${(data.elapsedMs / 1000).toFixed(1)} dtk` : '';
       const cancelNote = data.cancelled ? ' (Dibatalkan sebagian)' : '';
       showStatus(
-        `Berhasil memindai ${data.scannedCourses || 0}/${data.totalCourses || 0} mata kuliah: ${data.files.length} file ditemukan${sec}${cancelNote}!`,
+        isCatalog
+          ? `Berhasil memindai ${data.scannedCourses || 0}/${data.totalCourses || 0} halaman detail katalog: ${data.files.length} file ditemukan${sec}${cancelNote}!`
+          : `Berhasil memindai ${data.scannedCourses || 0}/${data.totalCourses || 0} mata kuliah: ${data.files.length} file ditemukan${sec}${cancelNote}!`,
         'success'
+      );
+    } else if (data.protectedDetailCount > 0) {
+      const btnHint = data.protectedSampleLabel ? ` ("${data.protectedSampleLabel}")` : '';
+      showStatus(
+        `Dipindai ${data.scannedCourses || 0} halaman detail, namun tombol unduh${btnHint} di situs ini memakai form/API berproteksi (token/CAPTCHA) tanpa link file langsung — silakan klik unduh manual di halaman.`,
+        'info'
       );
     } else {
       showStatus(
         data.cancelled
-          ? 'Pemindaian mata kuliah dibatalkan.'
+          ? (isCatalog ? 'Pemindaian katalog dibatalkan.' : 'Pemindaian mata kuliah dibatalkan.')
           : data.sessionExpired
-            ? 'Sesi login di situs kuliah tampaknya sudah habis. Silakan login ulang di halaman tersebut lalu pindai lagi.'
-            : 'Tidak ada file materi ditemukan pada mata kuliah yang dipilih.',
+            ? 'Sesi login di situs ini tampaknya sudah habis. Silakan login ulang di halaman tersebut lalu pindai lagi.'
+            : isCatalog
+              ? 'Tidak ada link file langsung ditemukan pada halaman detail katalog yang dipilih.'
+              : 'Tidak ada file materi ditemukan pada mata kuliah yang dipilih.',
         data.sessionExpired ? 'error' : 'info'
       );
     }
@@ -1129,9 +1215,18 @@ function applyUniversalScanResult(data) {
       'Sesi login di situs ini tampaknya sudah habis. Silakan login ulang di halaman tersebut lalu klik "Scan Halaman" lagi.',
       'error'
     );
+  } else if (data.protectedDownloadControls?.count > 0) {
+    const labelHint = data.protectedDownloadControls.sampleLabel ? ` ("${data.protectedDownloadControls.sampleLabel}")` : '';
+    const captchaNote = data.protectedDownloadControls.hasCaptchaHint ? ' & verifikasi CAPTCHA' : '/token';
+    showStatus(
+      `Terdeteksi tombol unduh berbasis form/API${labelHint} tanpa tautan langsung (kemungkinan dilindungi kuota${captchaNote}). Silakan klik tombol unduh langsung di halaman.`,
+      'info'
+    );
   } else if (Array.isArray(data.detectedCourses) && data.detectedCourses.length > 0) {
     showStatus(
-      `Terdeteksi ${data.detectedCourses.length} mata kuliah di Dashboard! Centang mata kuliah yang diinginkan lalu klik "Pindai Mata Kuliah Terpilih".`,
+      isCatalog
+        ? `Terdeteksi ${data.detectedCourses.length} item di halaman Katalog! Centang item lalu klik "Pindai Halaman Detail" untuk memindai link file dari tiap halaman detail.`
+        : `Terdeteksi ${data.detectedCourses.length} mata kuliah di Dashboard! Centang mata kuliah yang diinginkan lalu klik "Pindai Mata Kuliah Terpilih".`,
       'info'
     );
   } else if (data.method === 'universal-fast' && data.indirectCandidatesCount > 0) {
@@ -1143,9 +1238,11 @@ function applyUniversalScanResult(data) {
     showStatus(
       state.isHsiEdu
         ? 'HSI Edu memakai tampilan Flutter Canvas. Klik tombol hijau "Scan Semua Materi HSI" di atas untuk mengambil semua PDF & Audio.'
-        : data.isFlutterApp
-          ? 'Halaman ini memakai Flutter Canvas. Aktifkan "Tangkap Live" lalu klik tombol file di halaman.'
-          : 'Belum ada file terdeteksi di halaman ini. Coba aktifkan "Tangkap Live" lalu klik tombol unduh/putar file di halaman.',
+        : state.isSimanKemenkeu
+          ? 'SIMAN Wasdal memakai menu tombol dropdown Angular. Klik tombol hijau "Scan Excel SIMAN" di atas untuk mendeteksi seluruh format Excel di tab Laporan.'
+          : data.isFlutterApp
+            ? 'Halaman ini memakai Flutter Canvas. Aktifkan "Tangkap Live" lalu klik tombol file di halaman.'
+            : 'Belum ada file terdeteksi di halaman ini. Coba aktifkan "Tangkap Live" lalu klik tombol unduh/putar file di halaman.',
       'info'
     );
   }
@@ -1301,6 +1398,91 @@ async function runHsiSmartScan(scanMode = 'auto') {
   );
 }
 
+function applySimanScanResult(data) {
+  if (!data) return;
+  if (data.scanning) {
+    if (btnScanSiman) btnScanSiman.disabled = true;
+    btnScanUniversal.disabled = true;
+    btnScanHsi.disabled = true;
+    showStatus('Memindai menu dropdown Excel di tab Laporan SIMAN...');
+    return;
+  }
+
+  if (btnScanSiman) btnScanSiman.disabled = false;
+  btnScanUniversal.disabled = false;
+  btnScanHsi.disabled = false;
+
+  if (data.error) {
+    showStatus(`Gagal scan SIMAN: ${data.error}`, 'error');
+    return;
+  }
+
+  if (data.courseTitle) {
+    setAutoSubfolder(data.courseTitle);
+  }
+
+  if ((data.files || []).length > 0) {
+    state.files = [];
+    state.selectedUrls.clear();
+    state.activeCourseFilter = 'all';
+    mergeFiles(data.files, true);
+    const secCount = data.sectionsFound || 0;
+    const grpCount = data.groupsFound || 0;
+    const elapsedSec = (data.elapsedMs ? data.elapsedMs / 1000 : 0.3).toFixed(1);
+    showStatus(
+      `Berhasil mendeteksi ${data.files.length} format Excel SIMAN (${secCount} bagian, ${grpCount} grup) dalam ${elapsedSec} dtk! Siap diunduh massal atau 1 ZIP.`,
+      'success'
+    );
+  } else {
+    showStatus(
+      'Belum menemukan tombol "Excel Periodik / Insidentil / Penertiban" di tab Laporan. Pastikan Anda berada di halaman Detail Laporan Wasdal.',
+      'error'
+    );
+  }
+}
+
+async function runSimanSmartScan() {
+  if (!state.tabId || !state.isSimanKemenkeu) return;
+  const includeSemester = elSimanSemester ? elSimanSemester.checked : true;
+  const includeTahunan = elSimanTahunan ? elSimanTahunan.checked : true;
+  if (!includeSemester && !includeTahunan) {
+    showStatus('Centang minimal satu bagian (Dokumen Semester atau Dokumen Tahunan).', 'error');
+    return;
+  }
+
+  if (btnScanSiman) btnScanSiman.disabled = true;
+  btnScanUniversal.disabled = true;
+  btnScanHsi.disabled = true;
+  showStatus('Membuka tab Laporan & memindai semua format Excel SIMAN...');
+
+  chrome.runtime.sendMessage(
+    {
+      type: 'START_SIMAN_SCAN',
+      payload: {
+        tabId: state.tabId,
+        tabUrl: state.tabUrl,
+        includeSemester,
+        includeTahunan
+      }
+    },
+    (res) => {
+      if (chrome.runtime.lastError) {
+        if (btnScanSiman) btnScanSiman.disabled = false;
+        btnScanUniversal.disabled = false;
+        btnScanHsi.disabled = false;
+        showStatus(`Gagal menghubungi service worker: ${chrome.runtime.lastError.message}`, 'error');
+        return;
+      }
+      if (res?.data) {
+        applySimanScanResult(res.data);
+      } else if (res && !res.started) {
+        if (btnScanSiman) btnScanSiman.disabled = false;
+        showStatus(res.reason || 'Pemindaian SIMAN sedang berjalan...', 'info');
+      }
+    }
+  );
+}
+
 function updateLiveButton() {
   elLiveLabel.textContent = state.liveActive ? 'ON' : 'OFF';
   btnToggleLive.classList.toggle('live-on', state.liveActive);
@@ -1412,7 +1594,8 @@ function updateProgressUI(batch) {
       if (batch.phase === 'fetching') {
         elProgressFill.style.width = `${Math.max(4, Math.round(pct * 0.85))}%`;
         const sizeLabel = batch.bytesDownloaded > 0 ? ` (${formatBytes(batch.bytesDownloaded)})` : '';
-        elProgressText.textContent = `Mengambil file ${done} / ${batch.total}${sizeLabel}...`;
+        const itemLabel = batch.currentTitle ? ` — ${batch.currentTitle}` : '';
+        elProgressText.textContent = `Mengambil file ${done} / ${batch.total}${sizeLabel}${itemLabel}...`;
       } else if (batch.phase === 'packing') {
         elProgressFill.style.width = '92%';
         elProgressText.textContent = `Membungkus ${batch.completed} file ke dalam .zip...`;
@@ -1425,7 +1608,8 @@ function updateProgressUI(batch) {
       }
     } else {
       elProgressFill.style.width = `${pct}%`;
-      elProgressText.textContent = `Mengunduh ${done} / ${batch.total} (${batch.inProgress} paralel)...`;
+      const itemLabel = batch.currentTitle ? ` — ${batch.currentTitle}` : ` (${batch.inProgress} paralel)`;
+      elProgressText.textContent = `Mengunduh ${done} / ${batch.total}${itemLabel}...`;
     }
   } else if (batch.total > 0) {
     elProgressWrap.classList.remove('hidden');
@@ -1454,6 +1638,7 @@ function updateProgressUI(batch) {
 
 btnScanUniversal.addEventListener('click', () => runUniversalScan(null));
 btnScanHsi.addEventListener('click', () => runHsiSmartScan('auto'));
+if (btnScanSiman) btnScanSiman.addEventListener('click', () => runSimanSmartScan());
 btnToggleLive.addEventListener('click', toggleLiveCapture);
 
 btnDownloadSelected.addEventListener('click', async () => {
@@ -1462,6 +1647,35 @@ btnDownloadSelected.addEventListener('click', async () => {
 
   const catLabel = getActiveCategoryLabel();
   const useZip = items.length >= 2 && chkBundleZip.checked;
+  const isSimanBatch = items.every((it) => Boolean(it.simanMeta));
+
+  if (isSimanBatch) {
+    const conc = Math.min(Math.max(parseInt(state.settings.concurrency, 10) || 5, 1), 6);
+    showStatus(
+      useZip
+        ? `Mode Senyap Turbo (${conc} paralel) sedang memproses ${items.length} Excel SIMAN ke 1 ZIP di latar...`
+        : `Mode Senyap Turbo (${conc} paralel) sedang mengunduh ${items.length} Excel SIMAN di latar...`
+    );
+    chrome.runtime.sendMessage(
+      {
+        type: 'START_SIMAN_DOWNLOAD',
+        payload: {
+          tabId: state.tabId,
+          items,
+          useZip,
+          subfolder: elSubfolderInput.value.trim(),
+          categoryFilter: state.activeCategory,
+          concurrency: conc
+        }
+      },
+      (res) => {
+        if (res && !res.started) {
+          showStatus(res.reason || 'Gagal memulai unduhan SIMAN.', 'error');
+        }
+      }
+    );
+    return;
+  }
 
   if (useZip) {
     const origins = computeZipOrigins(items);
@@ -1531,6 +1745,9 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
   if (msg?.type === 'HSI_SCAN_UPDATE' && msg.tabId === state.tabId) {
     applyHsiScanResult(msg.data);
+  }
+  if (msg?.type === 'SIMAN_SCAN_UPDATE' && msg.tabId === state.tabId) {
+    applySimanScanResult(msg.data);
   }
   if (msg?.type === 'UNIVERSAL_SCAN_UPDATE' && msg.tabId === state.tabId) {
     applyUniversalScanResult(msg.data);
@@ -1614,6 +1831,7 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
   state.files = [];
   state.selectedUrls.clear();
   state.detectedCourses = [];
+  state.pickerMode = '';
   state.selectedCourseIds.clear();
   state.activeCourseFilter = 'all';
   state.searchQuery = '';
@@ -1623,6 +1841,7 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
   if (!state.tabUrl && isSidePanel) {
     elDomain.textContent = 'Perlu izin tab aktif';
     elHsiBanner.classList.add('hidden');
+    elSimanBanner?.classList?.add('hidden');
     elCourseBanner?.classList?.add('hidden');
     renderFileList();
     showStatus(
@@ -1635,6 +1854,7 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
   if (isRestrictedUrl(state.tabUrl)) {
     elDomain.textContent = 'Halaman sistem browser';
     elHsiBanner.classList.add('hidden');
+    elSimanBanner?.classList?.add('hidden');
     elCourseBanner?.classList?.add('hidden');
     renderFileList();
     showStatus('Buka halaman web (https://...) lalu klik Scan Halaman.', 'info');
@@ -1645,12 +1865,14 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
     const u = new URL(state.tabUrl);
     state.hostname = u.hostname;
     state.isHsiEdu = u.hostname === 'edu.hsi.id';
+    state.isSimanKemenkeu = u.hostname === 'siman.kemenkeu.go.id';
     elDomain.textContent = u.hostname;
   } catch {
     elDomain.textContent = 'Halaman aktif';
   }
 
   elHsiBanner.classList.toggle('hidden', !state.isHsiEdu);
+  elSimanBanner?.classList?.toggle('hidden', !state.isSimanKemenkeu);
 
   const cached = await new Promise((resolve) => {
     chrome.runtime.sendMessage({ type: 'GET_TAB_SCAN', tabId: state.tabId }, (res) => resolve(res?.data || null));
@@ -1662,6 +1884,8 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
   if (isSamePageCache && cached.scanning) {
     if (cached.scanType === 'hsi') {
       applyHsiScanResult(cached);
+    } else if (cached.scanType === 'siman') {
+      applySimanScanResult(cached);
     } else {
       applyUniversalScanResult(cached);
     }
@@ -1670,9 +1894,12 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
   }
 
   if (isSamePageCache && (cached.files?.length > 0 || cached.detectedCourses?.length > 0)) {
+    if (cached.pickerMode) {
+      state.pickerMode = cached.pickerMode;
+    }
     if (Array.isArray(cached.detectedCourses) && cached.detectedCourses.length > 0) {
       state.coursePickerCollapsed = cached.files?.length > 0;
-      renderCoursePicker(cached.detectedCourses);
+      renderCoursePicker(cached.detectedCourses, cached.pickerMode || '');
     }
     if (cached.courseTitle) {
       setAutoSubfolder(cached.courseTitle);
@@ -1682,13 +1909,17 @@ async function connectToTab(tab, { preferLastSession = false } = {}) {
       const modeLabel =
         cached.scanType === 'hsi'
           ? cached.method === 'ui' ? 'Mode UI' : 'Mode Senyap'
-          : Array.isArray(cached.strategiesUsed) && cached.strategiesUsed.length > 0
-            ? cached.strategiesUsed.join(' + ')
-            : 'Universal';
+          : cached.scanType === 'siman'
+            ? 'SIMAN Wasdal'
+            : Array.isArray(cached.strategiesUsed) && cached.strategiesUsed.length > 0
+              ? cached.strategiesUsed.join(' + ')
+              : 'Universal';
       showStatus(`Menampilkan ${cached.files.length} file dari hasil scan terakhir (${modeLabel}).`, 'success');
     } else {
       showStatus(
-        `Terdeteksi ${cached.detectedCourses.length} mata kuliah di Dashboard! Centang mata kuliah yang diinginkan lalu klik "Pindai Mata Kuliah Terpilih".`,
+        state.pickerMode === 'catalog'
+          ? `Terdeteksi ${cached.detectedCourses.length} item di halaman Katalog! Centang item lalu klik "Pindai Halaman Detail".`
+          : `Terdeteksi ${cached.detectedCourses.length} mata kuliah di Dashboard! Centang mata kuliah yang diinginkan lalu klik "Pindai Mata Kuliah Terpilih".`,
         'info'
       );
     }

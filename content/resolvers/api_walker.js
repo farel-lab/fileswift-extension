@@ -15,8 +15,10 @@
   const MAX_DEPTH = 10;
   const MAX_NODES = 2500;
 
-  const API_PATH_HINT_RE = /(?:\/api\/|\/v[1-9]\d*\/|\/graphql\b|\/(?:lesson|lessons|module|modules|materi|material|materials|course|courses|file|files|resource|resources|content|contents|attachment|attachments|document|documents|media|lecture|lectures|chapter|chapters|syllabus|handout|recording|recordings)\b|\.json(?:\?|$))/i;
+  const API_PATH_HINT_RE = /(?:\/api\/|\/v[1-9]\d*\/|\/graphql\b|\/(?:lesson|lessons|module|modules|materi|material|materials|course|courses|file|files|resource|resources|content|contents|attachment|attachments|document|documents|media|lecture|lectures|chapter|chapters|syllabus|handout|recording|recordings|ebook|ebooks|book|books|catalog|catalogue|katalog|library|pustaka|kitab|journal|paper|papers|article|articles|publication|publications|repository|archive|archives|item|items|report|reports|laporan|rekap|export|exports|spreadsheet|spreadsheets|excel|sheet|sheets|dataset|datasets)\b|\.json(?:\?|$))/i;
   const OBJECT_STORAGE_HOST_RE = /(?:linodeobjects\.com|s3[.-][a-z0-9-]+\.amazonaws\.com|storage\.googleapis\.com|firebasestorage\.googleapis\.com|blob\.core\.windows\.net|r2\.dev|digitaloceanspaces\.com|cloudinary\.com|cloudfront\.net|backblazeb2\.com)/i;
+  const RELATIVE_FILE_PATH_RE = /^\/[^\s"'<>\\]+\.([a-z0-9]{2,5})(?:[?#][^\s"'<>]*)?$/i;
+  const COVER_IMAGE_HINT_RE = /(?:icon|logo|avatar|thumb|thumbnail|favicon|banner|profile|cover|poster|sampul|photo|picture|image|img)/i;
   const TITLE_KEYS = ['title', 'title_only', 'name', 'label', 'filename', 'fileName', 'file_name', 'displayName', 'display_name', 'subject', 'heading', 'moduleName', 'module_name'];
   const CODE_KEYS = ['code', 'kode', 'number', 'lessonCode', 'lesson_code'];
 
@@ -58,6 +60,23 @@
     return '';
   }
 
+  function resolveJsonCandidateUrl(raw, sourceUrl) {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed)) {
+      return { url: trimmed, isRelative: false };
+    }
+    if (sourceUrl && RELATIVE_FILE_PATH_RE.test(trimmed) && !/^\/(?:_next|static|assets)\//i.test(trimmed)) {
+      const utils = window.__FileSwiftUtils;
+      const resolved = utils?.resolveUrl ? utils.resolveUrl(trimmed, sourceUrl) : null;
+      if (resolved) {
+        return { url: resolved, isRelative: true };
+      }
+    }
+    return null;
+  }
+
   function walkJsonForFiles(rootData, sourceUrl) {
     const utils = window.__FileSwiftUtils;
     if (!utils || !rootData || typeof rootData !== 'object') return [];
@@ -71,8 +90,9 @@
       nodeCount++;
 
       if (typeof node === 'string') {
-        const trimmed = node.trim();
-        if (!/^https?:\/\//i.test(trimmed)) return;
+        const resolvedCand = resolveJsonCandidateUrl(node, sourceUrl);
+        if (!resolvedCand) return;
+        const trimmed = resolvedCand.url;
 
         // YouTube URLs inside JSON APIs -> category 'link'
         const yt = utils.normalizeYouTubeUrl ? utils.normalizeYouTubeUrl(trimmed) : null;
@@ -110,8 +130,8 @@
 
         const ext = utils.detectExtFromUrl(trimmed);
         if (ext && utils.EXT_TO_CATEGORY[ext]) {
-          // Skip UI icon/avatar images inside JSON payloads
-          if (utils.EXT_TO_CATEGORY[ext] === 'image' && /icon|logo|avatar|thumb|favicon|banner|profile/i.test(trimmed)) {
+          // Skip UI icon/avatar/cover thumbnail images inside JSON payloads
+          if (utils.EXT_TO_CATEGORY[ext] === 'image' && COVER_IMAGE_HINT_RE.test(trimmed)) {
             return;
           }
           if (!foundMap.has(trimmed)) {
@@ -121,7 +141,8 @@
               category: utils.EXT_TO_CATEGORY[ext],
               title: inheritedTitle || utils.inferTitleFromElement(null, trimmed),
               host: utils.getHostSafe(trimmed),
-              source: 'API JSON Replay'
+              source: 'API JSON Replay',
+              ...(resolvedCand.isRelative ? { _fromRelativePath: true } : {})
             });
           }
         }
@@ -145,8 +166,9 @@
 
       for (const [k, v] of Object.entries(node)) {
         if (nodeCount > MAX_NODES) break;
-        if (typeof v === 'string' && /^https?:\/\//i.test(v.trim())) {
-          const urlStr = v.trim();
+        const resolvedCand = typeof v === 'string' ? resolveJsonCandidateUrl(v, sourceUrl) : null;
+        if (resolvedCand) {
+          const urlStr = resolvedCand.url;
 
           const cloud = utils.normalizeCloudOrViewerUrl(urlStr);
           if (cloud && utils.EXT_TO_CATEGORY[cloud.ext] && utils.isSafeReadOnlyUrl(cloud.url)) {
@@ -171,7 +193,7 @@
           }
 
           if (ext && utils.EXT_TO_CATEGORY[ext]) {
-            if (utils.EXT_TO_CATEGORY[ext] === 'image' && /icon|logo|avatar|thumb|favicon|banner|profile/i.test(`${k} ${urlStr}`)) {
+            if (utils.EXT_TO_CATEGORY[ext] === 'image' && COVER_IMAGE_HINT_RE.test(`${k} ${urlStr}`)) {
               continue;
             }
             if (!foundMap.has(urlStr)) {
@@ -181,7 +203,8 @@
                 category: utils.EXT_TO_CATEGORY[ext],
                 title: localTitle || utils.inferTitleFromElement(null, urlStr),
                 host: utils.getHostSafe(urlStr),
-                source: 'API JSON Replay'
+                source: 'API JSON Replay',
+                ...(resolvedCand.isRelative ? { _fromRelativePath: true } : {})
               });
             }
             continue;
@@ -265,13 +288,37 @@
     }
   }
 
+  async function verifyRelativeSampleReachable(sampleUrl, sameOrigin) {
+    const utils = window.__FileSwiftUtils;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch(sampleUrl, {
+        method: 'HEAD',
+        credentials: sameOrigin ? 'include' : 'omit',
+        redirect: 'follow',
+        signal: controller.signal
+      });
+      if (!res || !res.ok) return false;
+      if (res.url && utils?.isLoginRedirectUrl?.(res.url)) return false;
+      const ct = (res.headers?.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html') || ct.includes('application/xhtml')) return false;
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function discoverFromJsonApis(pageOrigin, alreadyFoundUrls) {
     const candidates = collectApiCandidates(pageOrigin);
     if (candidates.length === 0) {
-      return { files: [], endpointsChecked: 0 };
+      return { files: [], endpointsChecked: 0, blockedRelativePathsCount: 0 };
     }
 
     const foundMap = new Map();
+    let blockedRelativePathsCount = 0;
     let cursor = 0;
 
     async function worker() {
@@ -281,8 +328,24 @@
         const json = await fetchJsonCandidate(cand);
         if (!json) continue;
         const extracted = walkJsonForFiles(json, cand.url);
-        for (const item of extracted) {
-          if (item?.url && !foundMap.has(item.url) && !alreadyFoundUrls.has(item.url)) {
+
+        // Verify relative-path candidates via 1 lightweight HEAD probe so private/internal storage paths
+        // returning 404/403 (e.g. gated download APIs) are dropped instead of producing broken links.
+        const relativeItems = extracted.filter((x) => x?._fromRelativePath);
+        let relativeAllowed = true;
+        if (relativeItems.length > 0) {
+          relativeAllowed = await verifyRelativeSampleReachable(relativeItems[0].url, cand.sameOrigin);
+          if (!relativeAllowed) {
+            blockedRelativePathsCount += relativeItems.length;
+          }
+        }
+
+        for (const rawItem of extracted) {
+          if (!rawItem?.url) continue;
+          if (rawItem._fromRelativePath && !relativeAllowed) continue;
+          const item = rawItem._fromRelativePath ? { ...rawItem } : rawItem;
+          if (item._fromRelativePath) delete item._fromRelativePath;
+          if (!foundMap.has(item.url) && !alreadyFoundUrls.has(item.url)) {
             foundMap.set(item.url, item);
           }
         }
@@ -297,7 +360,8 @@
 
     return {
       files: Array.from(foundMap.values()),
-      endpointsChecked: candidates.length
+      endpointsChecked: candidates.length,
+      blockedRelativePathsCount
     };
   }
 

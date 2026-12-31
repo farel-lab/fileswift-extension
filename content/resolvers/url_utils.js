@@ -9,9 +9,10 @@
   const CATEGORY_MAP = {
     pdf: ['pdf'],
     ppt: ['ppt', 'pptx', 'pps', 'ppsx', 'odp'],
+    excel: ['xlsx', 'xls', 'xlsm', 'xlsb', 'xltx', 'xltm', 'ods', 'csv', 'tsv'],
     audio: ['mp3', 'm4a', 'wav', 'ogg', 'flac', 'aac', 'opus', 'wma'],
     video: ['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v', 'm3u8'],
-    document: ['doc', 'docx', 'xls', 'xlsx', 'odt', 'ods', 'csv', 'txt', 'rtf', 'epub'],
+    document: ['doc', 'docx', 'odt', 'txt', 'rtf', 'epub'],
     archive: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2'],
     image: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'bmp', 'avif'],
     link: ['url', 'youtube']
@@ -47,6 +48,17 @@
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
     'application/vnd.ms-excel': 'xls',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
+    'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.template': 'xltx',
+    'application/vnd.ms-excel.template.macroenabled.12': 'xltm',
+    'application/excel': 'xls',
+    'application/x-excel': 'xls',
+    'application/x-msexcel': 'xls',
+    'application/csv': 'csv',
+    'application/x-csv': 'csv',
+    'text/x-csv': 'csv',
+    'text/tab-separated-values': 'tsv',
     'application/vnd.ms-powerpoint': 'ppt',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
     'application/vnd.oasis.opendocument.text': 'odt',
@@ -170,7 +182,15 @@
     if (baseMime.startsWith('video/')) return 'mp4';
     if (baseMime.includes('wordprocessingml') || baseMime.includes('msword')) return 'docx';
     if (baseMime.includes('presentationml') || baseMime.includes('powerpoint')) return 'pptx';
-    if (baseMime.includes('spreadsheetml') || baseMime.includes('excel')) return 'xlsx';
+    if (baseMime.includes('sheet.macroenabled')) return 'xlsm';
+    if (baseMime.includes('sheet.binary.macroenabled')) return 'xlsb';
+    if (baseMime.includes('spreadsheetml.template')) return 'xltx';
+    if (baseMime.includes('template.macroenabled')) return 'xltm';
+    if (baseMime.includes('spreadsheetml')) return 'xlsx';
+    if (baseMime.includes('opendocument.spreadsheet')) return 'ods';
+    if (baseMime.includes('tab-separated-values')) return 'tsv';
+    if (baseMime.includes('csv')) return 'csv';
+    if (baseMime.includes('excel')) return 'xls';
     if (baseMime.includes('zip')) return 'zip';
     return '';
   }
@@ -268,6 +288,29 @@
             const innerExt = detectExtFromUrl(resolvedInner) || 'pdf';
             return { url: resolvedInner, ext: innerExt, titleHint: '', sourceHint: 'PDF Viewer' };
           }
+        }
+      }
+
+      // 1b. Microsoft Office Online Viewer (view.officeapps.live.com/op/view.aspx?src=<url>)
+      if (host === 'view.officeapps.live.com' && /^\/op\/(?:view|embed)\.aspx$/i.test(u.pathname)) {
+        const src = u.searchParams.get('src');
+        if (src) {
+          const resolvedInner = resolveUrl(src, urlStr);
+          if (resolvedInner) {
+            const innerExt = detectExtFromUrl(resolvedInner) || 'xlsx';
+            return { url: resolvedInner, ext: innerExt, titleHint: '', sourceHint: 'Office Viewer' };
+          }
+        }
+      }
+
+      // 1c. SharePoint direct file download (?web=1 -> ?download=1)
+      if (host.endsWith('.sharepoint.com')) {
+        const spExt = detectExtFromFilename(u.pathname);
+        if (spExt && u.searchParams.get('web') === '1') {
+          const dlUrl = new URL(urlStr);
+          dlUrl.searchParams.delete('web');
+          dlUrl.searchParams.set('download', '1');
+          return { url: dlUrl.href, ext: spExt, titleHint: '', sourceHint: 'SharePoint' };
         }
       }
 

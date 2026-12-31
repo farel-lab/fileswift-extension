@@ -6,17 +6,20 @@
 
 const FETCH_TIMEOUT_MS = 45000;
 const MAX_BUNDLE_BYTES = Math.floor(1.45 * 1024 * 1024 * 1024); // Stay safely below 1.5 GB ZIP cap
-const TEXT_ALLOWED_EXTS = new Set(['html', 'htm', 'txt', 'csv', 'svg', 'xml', 'json']);
+const TEXT_ALLOWED_EXTS = new Set(['html', 'htm', 'txt', 'csv', 'tsv', 'svg', 'xml', 'json']);
 
 let currentAbortController = null;
 const activeBlobUrls = new Set();
 
-function looksLikeHtmlError(bytes, expectedExt, contentType = '') {
+function looksLikeHtmlError(bytes, expectedExt, contentType = '', contentDisposition = '') {
   if (!bytes || bytes.length === 0) return true;
   const ext = (expectedExt || '').toLowerCase();
   if (TEXT_ALLOWED_EXTS.has(ext)) return false;
 
   const ct = (contentType || '').toLowerCase();
+  if (ext === 'xls' && (/(?:ms-excel|excel|spreadsheet)/i.test(ct) || /attachment/i.test(contentDisposition))) {
+    return false;
+  }
   if (ct.includes('text/html') || ct.includes('application/xhtml')) {
     return true;
   }
@@ -52,8 +55,9 @@ async function fetchWithTimeoutAndCorsRetry(url, parentSignal) {
         throw new Error(`HTTP_${res.status}`);
       }
       const contentType = res.headers?.get?.('content-type') || '';
+      const contentDisposition = res.headers?.get?.('content-disposition') || '';
       const buf = await res.arrayBuffer();
-      return { bytes: new Uint8Array(buf), contentType };
+      return { bytes: new Uint8Array(buf), contentType, contentDisposition };
     } finally {
       clearTimeout(timer);
       parentSignal.removeEventListener('abort', onParentAbort);
@@ -125,12 +129,12 @@ async function handleBuildZip({ jobs, concurrency = 4 }) {
           continue;
         }
 
-        const { bytes, contentType } = await fetchWithTimeoutAndCorsRetry(job.url, signal);
+        const { bytes, contentType, contentDisposition } = await fetchWithTimeoutAndCorsRetry(job.url, signal);
 
         if (bytes.length === 0) {
           throw new Error('EMPTY_RESPONSE');
         }
-        if (looksLikeHtmlError(bytes, job.ext, contentType)) {
+        if (looksLikeHtmlError(bytes, job.ext, contentType, contentDisposition)) {
           throw new Error('HTML_INSTEAD_OF_BINARY');
         }
         if (bytesDownloaded + bytes.length > MAX_BUNDLE_BYTES) {

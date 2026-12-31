@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
 
 const CATEGORY_FOLDER_LABELS = {
   pdf: 'PDF',
+  excel: 'Excel',
   ppt: 'PPT',
   audio: 'Audio',
   video: 'Video',
@@ -38,13 +39,15 @@ let batchState = {
   zipFilename: '',
   zipPackedCount: 0,
   fallbackCount: 0,
+  currentTitle: '',
+  simanTabId: null,
   errors: []
 };
 
 const activeDownloadMap = new Map(); // downloadId -> { resolve, isBatch }
 const tabScanCache = new Map(); // tabId -> { scanning, courseTitle, ... }
 
-const VALID_CATEGORIES = new Set(['pdf', 'ppt', 'audio', 'video', 'document', 'archive', 'image', 'link']);
+const VALID_CATEGORIES = new Set(['pdf', 'excel', 'ppt', 'audio', 'video', 'document', 'archive', 'image', 'link']);
 let activeOpsCount = 0;
 let keepAliveTimer = null;
 
@@ -261,6 +264,220 @@ async function runHsiScanInBackground({ tabId, tabUrl, includePdf, includeAudio,
   }
 }
 
+async function runSimanScanInBackground({ tabId, tabUrl, includeSemester = true, includeTahunan = true }) {
+  const existing = tabScanCache.get(tabId);
+  if (existing?.scanning) {
+    return { started: false, reason: 'Pemindaian sedang berjalan di tab ini...' };
+  }
+
+  tabScanCache.set(tabId, {
+    scanning: true,
+    scanType: 'siman',
+    tabUrl: tabUrl || existing?.tabUrl || '',
+    method: 'siman-preset',
+    elapsedMs: 0,
+    courseTitle: existing?.courseTitle || 'SIMAN_Wasdal_Laporan',
+    sectionsFound: 0,
+    groupsFound: 0,
+    files: existing?.tabUrl === tabUrl ? (existing?.files || []) : [],
+    error: '',
+    updatedAt: Date.now()
+  });
+
+  setTabBadge(tabId, '...', '#059669');
+  chrome.runtime.sendMessage({
+    type: 'SIMAN_SCAN_UPDATE',
+    tabId,
+    data: tabScanCache.get(tabId)
+  }).catch(() => {});
+
+  acquireKeepAlive();
+  try {
+    await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        files: ['content/siman_preset.js']
+      }),
+      30000,
+      'SCAN_INJECT_TIMEOUT'
+    );
+
+    const results = await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        func: (opts) => window.__FileSwiftScanSimanWasdal(opts),
+        args: [{ includeSemester: Boolean(includeSemester), includeTahunan: Boolean(includeTahunan) }]
+      }),
+      30000,
+      'SCAN_TIMEOUT'
+    );
+
+    const res = results?.[0]?.result;
+    const finalState = {
+      scanning: false,
+      scanType: 'siman',
+      tabUrl: tabUrl || existing?.tabUrl || '',
+      method: 'siman-preset',
+      elapsedMs: res?.elapsedMs || 0,
+      courseTitle: res?.courseTitle || 'SIMAN_Wasdal_Laporan',
+      sectionsFound: res?.sectionsFound || 0,
+      groupsFound: res?.groupsFound || 0,
+      files: Array.isArray(res?.files) ? res.files : [],
+      error: res ? '' : 'Tidak menerima hasil dari halaman SIMAN.',
+      updatedAt: Date.now()
+    };
+
+    setTabScanState(tabId, finalState);
+    setTabBadge(tabId, finalState.files.length > 0 ? String(finalState.files.length) : '', '#059669');
+    chrome.runtime.sendMessage({
+      type: 'SIMAN_SCAN_UPDATE',
+      tabId,
+      data: finalState
+    }).catch(() => {});
+
+    return { started: true, data: finalState };
+  } catch (err) {
+    const failState = {
+      scanning: false,
+      scanType: 'siman',
+      tabUrl: tabUrl || existing?.tabUrl || '',
+      method: 'siman-preset',
+      elapsedMs: 0,
+      courseTitle: '',
+      sectionsFound: 0,
+      groupsFound: 0,
+      files: [],
+      error: err?.message === 'SCAN_TIMEOUT' ? 'Pemindaian SIMAN melebihi batas waktu. Coba ulangi.' : (err?.message || 'Gagal memindai tab Laporan SIMAN.'),
+      updatedAt: Date.now()
+    };
+    setTabScanState(tabId, failState);
+    setTabBadge(tabId, '!', '#dc2626');
+    chrome.runtime.sendMessage({
+      type: 'SIMAN_SCAN_UPDATE',
+      tabId,
+      data: failState
+    }).catch(() => {});
+    return { started: false, reason: failState.error, data: failState };
+  } finally {
+    releaseKeepAlive();
+  }
+}
+
+async function runSimanDownloadInBackground({ tabId, items, useZip = false, subfolder = '', categoryFilter = 'excel', concurrency = 5 }) {
+  if (batchState.running) {
+    return { started: false, reason: 'Unduhan lain sedang berjalan.' };
+  }
+  const safeItems = Array.isArray(items) ? items.filter((it) => it?.simanMeta) : [];
+  if (typeof tabId !== 'number' || safeItems.length === 0) {
+    return { started: false, reason: 'Tidak ada item Excel SIMAN valid untuk diunduh.' };
+  }
+
+  const shouldZip = Boolean(useZip) && safeItems.length >= 2;
+  const safeConcurrency = Math.min(Math.max(parseInt(concurrency, 10) || 5, 1), 6);
+  const zipFilename = shouldZip ? buildZipFilename(subfolder || 'SIMAN_Wasdal', categoryFilter || 'excel') : '';
+
+  batchState = {
+    running: true,
+    cancelled: false,
+    mode: shouldZip ? 'zip' : 'individual',
+    phase: 'fetching',
+    total: safeItems.length,
+    completed: 0,
+    failed: 0,
+    inProgress: 1,
+    bytesDownloaded: 0,
+    currentTitle: safeItems[0]?.title || '',
+    zipFilename,
+    zipPackedCount: 0,
+    fallbackCount: 0,
+    turboCount: 0,
+    uiClickCount: 0,
+    simanTabId: tabId,
+    errors: []
+  };
+  broadcastProgress();
+
+  acquireKeepAlive();
+  let pollTimer = null;
+  try {
+    await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        files: ['lib/zip_builder.js', 'content/siman_preset.js']
+      }),
+      30000,
+      'SIMAN_INJECT_TIMEOUT'
+    );
+
+    pollTimer = setInterval(() => {
+      if (!batchState.running || batchState.simanTabId !== tabId) return;
+      chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        func: () => (window.__FileSwiftSimanProgress ? { ...window.__FileSwiftSimanProgress } : null)
+      }).then((res) => {
+        const p = res?.[0]?.result;
+        if (!p || !batchState.running) return;
+        batchState.phase = p.phase || batchState.phase;
+        batchState.completed = p.completed ?? batchState.completed;
+        batchState.failed = p.failed ?? batchState.failed;
+        batchState.inProgress = p.inProgress ?? batchState.inProgress;
+        batchState.bytesDownloaded = p.bytesDownloaded ?? batchState.bytesDownloaded;
+        batchState.currentTitle = p.currentTitle || batchState.currentTitle;
+        batchState.zipPackedCount = p.zipPackedCount ?? batchState.zipPackedCount;
+        batchState.turboCount = p.turboCount ?? batchState.turboCount;
+        batchState.uiClickCount = p.uiClickCount ?? batchState.uiClickCount;
+        broadcastProgress();
+      }).catch(() => {});
+    }, 250);
+
+    const execTimeout = Math.max(180000, safeItems.length * 30000);
+    const results = await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        world: 'MAIN',
+        func: (opts) => window.__FileSwiftDownloadSimanWasdal(opts),
+        args: [{ items: safeItems, useZip: shouldZip, zipFilename, concurrency: safeConcurrency }]
+      }),
+      execTimeout,
+      'SIMAN_DOWNLOAD_TIMEOUT'
+    );
+
+    const finalRes = results?.[0]?.result;
+    if (finalRes) {
+      batchState.completed = finalRes.completed ?? batchState.completed;
+      batchState.failed = finalRes.failed ?? batchState.failed;
+      batchState.bytesDownloaded = finalRes.bytesDownloaded ?? batchState.bytesDownloaded;
+      batchState.zipPackedCount = finalRes.zipPackedCount ?? batchState.zipPackedCount;
+      batchState.turboCount = finalRes.turboCount ?? batchState.turboCount;
+      batchState.uiClickCount = finalRes.uiClickCount ?? batchState.uiClickCount;
+      batchState.cancelled = Boolean(batchState.cancelled || finalRes.cancelled);
+      batchState.errors = Array.isArray(finalRes.errors) ? finalRes.errors : batchState.errors;
+    } else {
+      batchState.errors.push({ title: zipFilename || 'SIMAN Batch', error: 'NO_SIMAN_RESULT' });
+    }
+  } catch (err) {
+    batchState.errors.push({ title: zipFilename || 'SIMAN Batch', error: err?.message || 'SIMAN_DOWNLOAD_ERROR' });
+  } finally {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    releaseKeepAlive();
+  }
+
+  batchState.running = false;
+  batchState.phase = 'done';
+  batchState.inProgress = 0;
+  batchState.currentTitle = '';
+  batchState.simanTabId = null;
+  broadcastProgress();
+  return { started: true, state: { ...batchState } };
+}
+
 async function runUniversalScanInBackground({ tabId, tabUrl, autoExpand, skipTinyImages, deepResolve }) {
   const existing = tabScanCache.get(tabId);
   if (existing?.scanning) {
@@ -359,7 +576,10 @@ async function runUniversalScanInBackground({ tabId, tabUrl, autoExpand, skipTin
       isMoodle: Boolean(res?.isMoodle),
       sessionExpired: Boolean(res?.sessionExpired),
       isDashboard: Boolean(res?.isDashboard),
+      pickerMode: res?.pickerMode || '',
       detectedCourses: Array.isArray(res?.detectedCourses) ? res.detectedCourses : [],
+      protectedDownloadControls: res?.protectedDownloadControls || { count: 0, sampleLabel: '', hasCaptchaHint: false },
+      blockedRelativePathsCount: res?.blockedRelativePathsCount || 0,
       isFlutterApp: Boolean(res?.isFlutterApp),
       expandedCount: res?.expandedCount || 0,
       resolvedLinksCount: res?.resolvedLinksCount || 0,
@@ -419,9 +639,10 @@ async function runCourseBatchScanInBackground({ tabId, tabUrl, courses }) {
   if (existing?.scanning) {
     return { started: false, reason: 'Pemindaian sedang berjalan di tab ini...' };
   }
-  const safeCourses = Array.isArray(courses) ? courses.slice(0, 25) : [];
+  const safeCourses = Array.isArray(courses) ? courses.slice(0, 30) : [];
+  const isCatalogBatch = safeCourses.length > 0 && safeCourses.every((c) => Boolean(c.isCatalog));
   if (safeCourses.length === 0) {
-    return { started: false, reason: 'Pilih minimal 1 mata kuliah untuk dipindai.' };
+    return { started: false, reason: isCatalogBatch ? 'Pilih minimal 1 item katalog untuk dipindai.' : 'Pilih minimal 1 mata kuliah untuk dipindai.' };
   }
 
   tabScanCache.set(tabId, {
@@ -430,7 +651,8 @@ async function runCourseBatchScanInBackground({ tabId, tabUrl, courses }) {
     scanType: 'course-batch',
     tabUrl: tabUrl || existing?.tabUrl || '',
     method: 'course-batch',
-    courseProgress: { done: 0, total: safeCourses.length, currentTitle: safeCourses[0]?.title || '', filesFound: 0 },
+    pickerMode: isCatalogBatch ? 'catalog' : (existing?.pickerMode || 'dashboard'),
+    courseProgress: { done: 0, total: safeCourses.length, currentTitle: safeCourses[0]?.title || '', filesFound: 0, mode: isCatalogBatch ? 'catalog' : 'dashboard' },
     error: '',
     updatedAt: Date.now()
   });
@@ -478,13 +700,16 @@ async function runCourseBatchScanInBackground({ tabId, tabUrl, courses }) {
       elapsedMs: res?.elapsedMs || 0,
       scannedCourses: res?.scannedCourses || 0,
       totalCourses: res?.totalCourses || safeCourses.length,
+      pickerMode: res?.mode || (isCatalogBatch ? 'catalog' : (existing?.pickerMode || 'dashboard')),
+      protectedDetailCount: res?.protectedDetailCount || 0,
+      protectedSampleLabel: res?.protectedSampleLabel || '',
       cancelled: Boolean(res?.cancelled),
       sessionExpired: Boolean(res?.sessionExpired),
-      strategiesUsed: Array.isArray(res?.strategiesUsed) ? res.strategiesUsed : ['Dashboard LMS'],
+      strategiesUsed: Array.isArray(res?.strategiesUsed) ? res.strategiesUsed : [isCatalogBatch ? 'Katalog Detail (1-Hop)' : 'Dashboard LMS'],
       isDashboard: true,
       detectedCourses: existing?.detectedCourses || safeCourses,
       files,
-      error: res ? '' : 'Tidak menerima hasil pemindaian mata kuliah.',
+      error: res ? '' : (isCatalogBatch ? 'Tidak menerima hasil pemindaian katalog.' : 'Tidak menerima hasil pemindaian mata kuliah.'),
       updatedAt: Date.now()
     };
 
@@ -1198,7 +1423,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === 'DOWNLOAD_SINGLE') {
-    const { item, subfolder, namingMode } = message.payload;
+    const { item, subfolder, namingMode, tabId } = message.payload;
+    if (item?.simanMeta && typeof tabId === 'number') {
+      runSimanDownloadInBackground({
+        tabId,
+        items: [item],
+        useZip: false,
+        subfolder: ''
+      }).then((result) => {
+        const ok = Boolean(result?.started && result?.state?.failed === 0 && !result?.state?.cancelled);
+        sendResponse({ ok, error: result?.state?.errors?.[0]?.error || (ok ? '' : result?.reason || 'DOWNLOAD_FAILED') });
+      });
+      return true;
+    }
     const targetPath = buildTargetPath(item, subfolder, namingMode, new Set());
     downloadSingleFile(item.url, targetPath, { checkBatchCancel: false }).then((res) => sendResponse(res));
     return true;
@@ -1206,7 +1443,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === 'CANCEL_BATCH_DOWNLOAD') {
     batchState.cancelled = true;
-    if (batchState.mode === 'zip') {
+    if (typeof batchState.simanTabId === 'number') {
+      chrome.scripting.executeScript({
+        target: { tabId: batchState.simanTabId },
+        world: 'MAIN',
+        func: () => (window.__FileSwiftCancelSimanDownload ? window.__FileSwiftCancelSimanDownload() : { cancelled: true })
+      }).catch(() => {});
+    }
+    if (batchState.mode === 'zip' && batchState.simanTabId == null) {
       chrome.runtime.sendMessage({ target: 'offscreen', type: 'CANCEL_ZIP' }).catch(() => {});
     }
     // Actively cancel all in-flight batch downloads in Chrome
@@ -1231,6 +1475,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === 'START_HSI_SCAN') {
     runHsiScanInBackground(message.payload).then((result) => sendResponse(result));
+    return true;
+  }
+
+  if (message?.type === 'START_SIMAN_SCAN') {
+    runSimanScanInBackground(message.payload).then((result) => sendResponse(result));
+    return true;
+  }
+
+  if (message?.type === 'START_SIMAN_DOWNLOAD') {
+    runSimanDownloadInBackground(message.payload).then((result) => sendResponse(result));
     return true;
   }
 

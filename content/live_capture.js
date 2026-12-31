@@ -9,15 +9,16 @@
   window.__FileSwiftLiveInitialized = true;
 
   const MAX_CAPTURED = 500;
-  const EXT_REGEX = /\.(pdf|ppt|pptx|pps|ppsx|odp|mp3|m4a|wav|ogg|flac|aac|mp4|webm|mkv|mov|m3u8|docx?|xlsx?|csv|epub|zip|rar|7z|png|jpe?g|webp)(\?|$)/i;
-  const REDIRECT_HINT_REGEX = /\/open-link\/|\/download\b|\/unduh\b|\/mod\/resource\/view\.php|\/pluginfile\.php\/|linodeobjects\.com/i;
+  const EXT_REGEX = /\.(pdf|ppt|pptx|pps|ppsx|odp|xlsx?|xlsm|xlsb|xltx|xltm|ods|csv|tsv|mp3|m4a|wav|ogg|flac|aac|mp4|webm|mkv|mov|m3u8|docx?|epub|zip|rar|7z|png|jpe?g|webp)(\?|$)/i;
+  const REDIRECT_HINT_REGEX = /\/open-link\/|\/download\b|\/unduh\b|\/mod\/resource\/view\.php|\/pluginfile\.php\/|linodeobjects\.com|export[-_/]?(?:excel|xlsx?|csv)|[?&](?:export|format|output)=(?:excel|xlsx?|csv)\b/i;
 
   const CAT_MAP = {
     pdf: 'pdf',
     ppt: 'ppt', pptx: 'ppt', pps: 'ppt', ppsx: 'ppt', odp: 'ppt',
+    xls: 'excel', xlsx: 'excel', xlsm: 'excel', xlsb: 'excel', xltx: 'excel', xltm: 'excel', ods: 'excel', csv: 'excel', tsv: 'excel',
     mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', flac: 'audio', aac: 'audio',
     mp4: 'video', webm: 'video', mkv: 'video', mov: 'video', m3u8: 'video',
-    doc: 'document', docx: 'document', xls: 'document', xlsx: 'document', csv: 'document', epub: 'document',
+    doc: 'document', docx: 'document', epub: 'document',
     zip: 'archive', rar: 'archive', '7z': 'archive',
     png: 'image', jpg: 'image', jpeg: 'image', webp: 'image'
   };
@@ -35,6 +36,17 @@
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
     'application/vnd.ms-excel': 'xls',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+    'application/vnd.ms-excel.sheet.macroenabled.12': 'xlsm',
+    'application/vnd.ms-excel.sheet.binary.macroenabled.12': 'xlsb',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.template': 'xltx',
+    'application/vnd.ms-excel.template.macroenabled.12': 'xltm',
+    'application/vnd.oasis.opendocument.spreadsheet': 'ods',
+    'application/excel': 'xls',
+    'application/x-excel': 'xls',
+    'application/x-msexcel': 'xls',
+    'application/csv': 'csv',
+    'text/csv': 'csv',
+    'text/tab-separated-values': 'tsv',
     'application/vnd.ms-powerpoint': 'ppt',
     'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
     'application/zip': 'zip',
@@ -73,6 +85,13 @@
     const base = mime.split(';')[0].trim().toLowerCase();
     if (MIME_TO_EXT[base]) return MIME_TO_EXT[base];
     if (base.includes('pdf')) return 'pdf';
+    if (base.includes('sheet.macroenabled')) return 'xlsm';
+    if (base.includes('sheet.binary.macroenabled')) return 'xlsb';
+    if (base.includes('spreadsheetml')) return 'xlsx';
+    if (base.includes('opendocument.spreadsheet')) return 'ods';
+    if (base.includes('tab-separated-values')) return 'tsv';
+    if (base.includes('csv')) return 'csv';
+    if (base.includes('excel')) return 'xls';
     if (base.startsWith('audio/')) return 'mp3';
     if (base.startsWith('video/')) return 'mp4';
     return '';
@@ -116,8 +135,17 @@
         category = CAT_MAP[ext];
       }
     } else if ((sourceLabel === 'Live Popup' || sourceLabel === 'Live Click') && REDIRECT_HINT_REGEX.test(absUrl)) {
-      ext = 'pdf';
-      category = 'pdf';
+      const hintStr = `${absUrl} ${hints.titleHint || ''}`;
+      if (/\b(?:excel|xlsx?|xlsm|spreadsheet)\b/i.test(hintStr)) {
+        ext = 'xlsx';
+        category = 'excel';
+      } else if (/\bcsv\b/i.test(hintStr)) {
+        ext = 'csv';
+        category = 'excel';
+      } else {
+        ext = 'pdf';
+        category = 'pdf';
+      }
     }
 
     if (!category) return;

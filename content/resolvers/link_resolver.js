@@ -15,9 +15,11 @@
   const MAX_HTML_BYTES = 524288; // 512 KB cap for wrapper HTML parsing
 
   const MOODLE_RESOURCE_RE = /\/mod\/(resource|folder|assign|url|page|book)\/view\.php/i;
-  const GENERIC_DOWNLOAD_PATH_RE = /\/(?:download|unduh|getfile|get_file|get-file|attachment|attachments|lampiran|berkas|materi\/(?:download|file|unduh)|files?\/(?:download|get|view)|pluginfile\.php|draftfile\.php)\b/i;
-  const FILE_ICON_HINT_RE = /\/f\/(pdf|powerpoint|document|spreadsheet|archive|audio|video|mpeg|mp3|text|writer|calc|impress)|(?:^|[\s_-])(pdf|doc|docx|ppt|pptx|xls|xlsx|zip|rar|mp3|mp4)(?:$|[\s_-])/i;
-  const DOWNLOAD_TEXT_HINT_RE = /\b(unduh|download|materi|modul|slide|handout|silabus|rps|pdf|ppt|pptx|docx?|lampiran|berkas|rat|sat|inisia[st]i)\b/i;
+  const GENERIC_DOWNLOAD_PATH_RE = /\/(?:download|unduh|getfile|get_file|get-file|attachment|attachments|lampiran|berkas|materi\/(?:download|file|unduh)|files?\/(?:download|get|view)|article\/download\/|article\/view\/\d+\/\d+|bitstream\/|wpdmpro\/|pluginfile\.php|draftfile\.php|export[-_/]?(?:excel|xlsx?|xlsm|csv|tsv|ods|spreadsheet|data|table|rekap|laporan)|(?:download|unduh)[-_]?(?:excel|xlsx?|csv)|excel\b)/i;
+  const FILE_ICON_HINT_RE = /\/f\/(pdf|powerpoint|document|spreadsheet|archive|audio|video|mpeg|mp3|text|writer|calc|impress)|(?:^|[\s_-])(pdf|doc|docx|ppt|pptx|xls|xlsx|xlsm|xlsb|csv|ods|excel|zip|rar|mp3|mp4)(?:$|[\s_-])|fa-file-excel/i;
+  const DOWNLOAD_TEXT_HINT_RE = /\b(unduh|download|materi|modul|slide|handout|silabus|rps|pdf|ppt|pptx|docx?|excel|xlsx?|xlsm|xlsb|csv|ods|spreadsheet|ekspor|export|rekap|tabel|laporan|lampiran|berkas|rat|sat|inisia[st]i)\b/i;
+  const PROTECTED_BTN_TEXT_RE = /\b(?:unduh|download|muat\s*turun)(?:\s+(?:pdf|epub|excel|xlsx?|csv|spreadsheet|file|berkas|dokumen|ebook|e-book|buku|kitab|materi|zip|gratis))?\b/i;
+  const CAPTCHA_HINT_RE = /(?:recaptcha|hcaptcha|turnstile|g-recaptcha|cf-turnstile|captcha|verifikasi\s+manusia)/i;
 
   function isMoodlePage(doc) {
     try {
@@ -47,12 +49,24 @@
         if (icon.includes('pdf')) return 'pdf';
         if (icon.includes('powerpoint') || icon.includes('impress')) return 'pptx';
         if (icon.includes('document') || icon.includes('writer')) return 'docx';
-        if (icon.includes('spreadsheet') || icon.includes('calc')) return 'xlsx';
+        if (icon.includes('spreadsheet') || icon.includes('calc') || icon.includes('excel') || icon.includes('xlsx')) return 'xlsx';
+        if (icon.includes('csv')) return 'csv';
         if (icon.includes('archive')) return 'zip';
         if (icon.includes('audio') || icon.includes('mp3')) return 'mp3';
         if (icon.includes('video') || icon.includes('mpeg')) return 'mp4';
       }
+      if (/excel|xlsx|spreadsheet/i.test(src)) return 'xlsx';
+      if (/(?:^|[\s/_-])csv(?:$|[\s._-])/i.test(src)) return 'csv';
     }
+    const clsParts = [el.className || ''];
+    if (typeof el.querySelectorAll === 'function') {
+      el.querySelectorAll('i[class], span[class]').forEach((child) => {
+        if (child?.className) clsParts.push(String(child.className));
+      });
+    }
+    const combinedCls = clsParts.join(' ');
+    if (/fa-file-excel|(?:^|[\s_-])(?:excel|xlsx)(?:$|[\s_-])/i.test(combinedCls)) return 'xlsx';
+    if (/(?:^|[\s_-])csv(?:$|[\s_-])/i.test(combinedCls)) return 'csv';
     return '';
   }
 
@@ -101,7 +115,10 @@
       const iconHint = guessExtHintFromEl(el);
       const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
       const hasIconClass = FILE_ICON_HINT_RE.test(el.className || '') || Boolean(iconHint);
-      const hasDownloadQuery = /[?&](download|file|attachment|berkas|lampiran|forcedownload)=/i.test(u.search);
+      const hasDownloadQuery =
+        /[?&](download|file|attachment|berkas|lampiran|forcedownload|wpdmdl)=/i.test(u.search) ||
+        /[?&](?:export|format|output|type|filetype)=(?:excel|xlsx?|xlsm|csv|tsv|ods)\b/i.test(u.search) ||
+        /[?&](?:excel|xlsx|csv)=1\b/i.test(u.search);
 
       const isCandidate =
         isMoodleLink ||
@@ -418,9 +435,10 @@
     const dispFilename = utils.parseContentDispositionFilename(contentDisp);
 
     const isHtml = contentType.includes('text/html') || contentType.includes('application/xhtml');
+    const isAttachmentFile = /attachment/i.test(contentDisp) && Boolean(utils.detectExtFromFilename(dispFilename));
 
     // Case 1: Redirected directly to a downloadable binary/document file
-    if (!isHtml) {
+    if (!isHtml || isAttachmentFile) {
       if (usedGet) {
         try { req.controller.abort(); } catch {}
       }
@@ -646,10 +664,64 @@
     };
   }
 
+  function detectProtectedDownloadControls(doc) {
+    const empty = { count: 0, sampleLabel: '', hasCaptchaHint: false };
+    if (!doc || typeof doc.querySelectorAll !== 'function') return empty;
+    try {
+      const utils = window.__FileSwiftUtils;
+      const controls = doc.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"]');
+      let count = 0;
+      let sampleLabel = '';
+
+      for (const el of controls) {
+        // Skip anchors with real navigable hrefs (handled by Layer 1 / Layer 2)
+        if (el.tagName === 'A') {
+          const href = (el.getAttribute('href') || '').trim();
+          if (href && !href.startsWith('#') && !/^javascript:/i.test(href)) continue;
+        }
+
+        // Skip if element carries a direct downloadable data-* attribute
+        const dataAttrs = ['data-href', 'data-url', 'data-src', 'data-file', 'data-download', 'data-pdf'];
+        if (dataAttrs.some((a) => el.getAttribute?.(a))) continue;
+
+        const rawLabel = (
+          el.tagName === 'INPUT'
+            ? (el.value || el.getAttribute('value') || '')
+            : (el.textContent || el.getAttribute('aria-label') || '')
+        ).replace(/\s+/g, ' ').trim();
+
+        if (!rawLabel || rawLabel.length > 90) continue;
+        if (!PROTECTED_BTN_TEXT_RE.test(rawLabel)) continue;
+
+        // If inside a form whose action directly points to a file extension, skip (not opaque form)
+        const form = typeof el.closest === 'function' ? el.closest('form') : null;
+        const formAction = (form?.getAttribute?.('action') || '').trim();
+        if (formAction && utils?.detectExtFromUrl?.(formAction)) continue;
+
+        count++;
+        if (!sampleLabel) {
+          sampleLabel = rawLabel.slice(0, 48);
+        }
+      }
+
+      if (count === 0) return empty;
+
+      const hasCaptchaHint = Boolean(
+        doc.querySelector?.('iframe[src*="captcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile') ||
+        CAPTCHA_HINT_RE.test((doc.body?.textContent || '').slice(0, 12000))
+      );
+
+      return { count, sampleLabel, hasCaptchaHint };
+    } catch {
+      return empty;
+    }
+  }
+
   window.__FileSwiftLinkResolver = {
     isMoodlePage,
     collectIndirectCandidates,
     extractFilesFromWrapperHtml,
+    detectProtectedDownloadControls,
     fetchHtmlSafe,
     resolveIndirectLinks
   };

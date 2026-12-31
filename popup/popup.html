@@ -60,6 +60,21 @@
         </div>
       </section>
 
+      <!-- SIMAN Kemenkeu Wasdal Auto-Detected Preset Banner -->
+      <section class="hsi-banner siman-banner hidden" id="simanBanner">
+        <div class="hsi-banner-top">
+          <div>
+            <span class="badge-hsi badge-siman">Mode Pintar SIMAN Wasdal</span>
+            <p class="hsi-desc">Mode <strong>Senyap &amp; Turbo Paralel</strong> untuk seluruh format Excel di tab Laporan (Semester &amp; Tahunan) — tanpa mengganggu tampilan layar.</p>
+          </div>
+        </div>
+        <div class="hsi-controls">
+          <label class="inline-check"><input type="checkbox" id="simanIncludeSemester" checked /> Dokumen Semester</label>
+          <label class="inline-check"><input type="checkbox" id="simanIncludeTahunan" checked /> Dokumen Tahunan</label>
+          <button class="btn btn-hsi" id="btnScanSiman">Scan Excel SIMAN</button>
+        </div>
+      </section>
+
       <!-- Dashboard / Multi-Course Picker Banner (Moodle & LMS Dashboards) -->
       <section class="course-banner hidden" id="courseBanner">
         <div class="course-banner-head">
@@ -97,6 +112,7 @@
       <div class="filter-row" id="filterRow">
         <button class="pill active" data-cat="all">Semua <span class="pill-count" data-count="all">0</span></button>
         <button class="pill" data-cat="pdf">PDF <span class="pill-count" data-count="pdf">0</span></button>
+        <button class="pill" data-cat="excel">Excel <span class="pill-count" data-count="excel">0</span></button>
         <button class="pill" data-cat="ppt">PPT <span class="pill-count" data-count="ppt">0</span></button>
         <button class="pill" data-cat="link">Tautan <span class="pill-count" data-count="link">0</span></button>
         <button class="pill" data-cat="audio">Audio <span class="pill-count" data-count="audio">0</span></button>
@@ -124,7 +140,7 @@
       <!-- File List -->
       <div class="file-list" id="fileList">
         <div class="empty-state" id="emptyState">
-          Klik <strong>Scan Halaman</strong> untuk mendeteksi PDF, audio, video, atau dokumen di halaman aktif.
+          Klik <strong>Scan Halaman</strong> untuk mendeteksi PDF, Excel, PPT, audio, video, atau dokumen di halaman aktif.
         </div>
       </div>
 
